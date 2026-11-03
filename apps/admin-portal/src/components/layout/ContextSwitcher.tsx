@@ -1,6 +1,7 @@
 "use client";
 
-import { branches as demoBranches, HEAD_OFFICE_ID } from "@/data/branches";
+import { useEffect } from "react";
+import { HEAD_OFFICE_ID } from "@/data/branches";
 import { useUIStore } from "@/lib/store";
 import { useBranches } from "@/lib/hooks/use-branches";
 import { Building2, MapPin } from "lucide-react";
@@ -14,15 +15,19 @@ import {
 
 /**
  * Head Office / branch switcher. Branches come from the login response
- * (`branchIds: BranchDto[]`); the value is the branch code the API filters by.
- * The demo list is only used when the session has no branches (dev bypass).
+ * (`branchIds: BranchDto[]`) or the school's branch list; the value is the branch
+ * code the API filters by. A school with no branches yet lists none.
  */
 export function ContextSwitcher() {
   const { contextId, setContext } = useUIStore();
-  const { branches: sessionBranches } = useBranches();
-  const options = sessionBranches.length
-    ? sessionBranches.map((b) => ({ value: b.code, name: b.name }))
-    : demoBranches.map((b) => ({ value: b.id, name: b.name }));
+  const { branches, isLoading } = useBranches();
+  const options = branches.map((b) => ({ value: b.code, name: b.name }));
+
+  // A branch that is not this school's (e.g. after switching schools) goes back to Head Office.
+  useEffect(() => {
+    if (isLoading || contextId === HEAD_OFFICE_ID) return;
+    if (!options.some((b) => b.value === contextId)) setContext(HEAD_OFFICE_ID, "head_office");
+  }, [isLoading, contextId, options, setContext]);
 
   const handleChange = (value: string) => {
     if (value === HEAD_OFFICE_ID) {
@@ -58,6 +63,11 @@ export function ContextSwitcher() {
         <div className="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#919EAB]">
           Branches
         </div>
+        {options.length === 0 && (
+          <div className="px-2 py-1.5 text-xs text-muted">
+            {isLoading ? "Loading branches…" : "No branches set up yet"}
+          </div>
+        )}
         {options.map((branch) => (
           <SelectItem key={branch.value} value={branch.value}>
             <span className="flex items-center gap-2">
