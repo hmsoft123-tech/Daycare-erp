@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, Lock, RefreshCw, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -15,14 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { EnrollmentFeeModal } from "./EnrollmentFeeModal";
 import { RejectFeesModal } from "./RejectFeesModal";
 import { useCan } from "@/components/security/Can";
 import { useApiClient } from "@/lib/api";
 import {
   apiErrorMessage,
   feeDiscountLabel,
-  feeValuesFrom,
   type ApiFeeApprovalTicket,
   type ApiFeeLock,
 } from "@/lib/admissions-api";
@@ -114,10 +112,7 @@ export function FeeApprovalQueue({ level }: { level: Level }) {
   const [status, setStatus] = useState(STATUS_OPTIONS[level][0].value);
   const [branchId, setBranchId] = useState(ALL_BRANCHES);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [locking, setLocking] = useState<ApiFeeApprovalTicket | null>(null);
   const [rejecting, setRejecting] = useState<ApiFeeApprovalTicket | null>(null);
-  // Stable per ticket so the fee form is not reset while it is being edited.
-  const lockingValues = useMemo(() => (locking ? feeValuesFrom(locking) : undefined), [locking]);
 
   const params = new URLSearchParams();
   if (status !== DEFAULT_QUEUE) params.set("status", status);
@@ -165,11 +160,9 @@ export function FeeApprovalQueue({ level }: { level: Level }) {
     }
   };
 
-  // `lock-fees` takes no body: the backend locks the package exactly as proposed and branch-approved.
-  const companyApprove = async () => {
-    const ticket = locking;
-    if (!ticket) return;
-    setLocking(null);
+  // One click, like branch approval: `lock-fees` takes no body and locks the package exactly
+  // as proposed and branch-approved, which the ticket already shows.
+  const companyApprove = async (ticket: ApiFeeApprovalTicket) => {
     setBusyId(ticket.inquiryId);
     try {
       const r = await api.post<ApiFeeLock>(`/admissions/inquiries/${ticket.inquiryId}/lock-fees`);
@@ -324,7 +317,7 @@ export function FeeApprovalQueue({ level }: { level: Level }) {
                           Approve fees
                         </Button>
                       ) : (
-                        <Button size="sm" disabled={busy} onClick={() => setLocking(t)}>
+                        <Button size="sm" disabled={busy} onClick={() => void companyApprove(t)}>
                           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
                           Approve &amp; lock
                         </Button>
@@ -336,19 +329,6 @@ export function FeeApprovalQueue({ level }: { level: Level }) {
             );
           })}
         </div>
-      )}
-
-      {level === "company" && (
-        <EnrollmentFeeModal
-          open={!!locking}
-          card={locking ? { studentName: locking.childName?.trim() || "Unnamed child" } : null}
-          targetStageLabel="Enrolled Unpaid"
-          initialValues={lockingValues}
-          confirmLabel="Approve & lock fees"
-          readOnly
-          onCancel={() => setLocking(null)}
-          onConfirm={() => void companyApprove()}
-        />
       )}
 
       <RejectFeesModal

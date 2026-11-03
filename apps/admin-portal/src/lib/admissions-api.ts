@@ -2,7 +2,6 @@ import type {
   AdmissionCard,
   AdmissionStage,
   AdmissionTag,
-  DiscountType,
   InquirySource,
   MeetingKind,
 } from "@/types";
@@ -519,30 +518,6 @@ export function proposeFeesBody(s: FeeSelection) {
 export function sameProgram(a: string | null | undefined, b: string | null | undefined): boolean {
   const norm = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[\s_-]+/g, "");
   return !!a && !!b && norm(a) === norm(b);
-}
-
-const DISCOUNT_FROM_API: Record<string, DiscountType> = {
-  NO_DISCOUNT: "none",
-  PERCENTAGE: "percent",
-  FIXED_AMOUNT: "fixed",
-  SIBLING: "sibling",
-};
-
-/** A proposed fee package (ticket or inquiry detail) as fee form values. */
-export function feeValuesFrom(fees: {
-  monthlyTuition?: number | null;
-  admissionFee?: number | null;
-  discountType?: string | null;
-  discountValue?: number | null;
-  feeNotes?: string | null;
-}) {
-  return {
-    monthlyTuition: fees.monthlyTuition ?? 0,
-    admissionFee: fees.admissionFee ?? 0,
-    discountType: DISCOUNT_FROM_API[fees.discountType ?? ""] ?? "none",
-    discountValue: fees.discountValue ?? 0,
-    feeNotes: fees.feeNotes ?? "",
-  };
 }
 
 export const DISCOUNT_LABELS_API: Record<string, string> = {
