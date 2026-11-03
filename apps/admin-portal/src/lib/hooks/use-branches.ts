@@ -53,6 +53,22 @@ export function useStudentBranchFilters(): string[] | null {
   return branchOnly && branches.length ? branches.map((b) => b.code) : null;
 }
 
+/**
+ * Whether a record's `branchId` (a code, or the numeric id older website records
+ * carry) is in view: the branch picked in the switcher, or a branch admin's own
+ * branches; with neither, every branch is.
+ */
+export function useInBranchView(selected: string | null): (branchId: string | null | undefined) => boolean {
+  const { branches } = useBranches();
+  const own = useStudentBranchFilters();
+  const codes = selected ? [selected] : own;
+  if (!codes) return () => true;
+  const keys = new Set(
+    codes.flatMap((code) => [code, ...branches.filter((b) => b.code === code).map((b) => b.id)])
+  );
+  return (branchId) => !!branchId && keys.has(branchId);
+}
+
 /** Display name for a branch code (or id), falling back to the code itself. */
 export function branchLabel(branches: BranchOption[], codeOrId: string | null | undefined): string {
   if (!codeOrId) return "—";

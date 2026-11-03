@@ -25,8 +25,10 @@ import { useApiClient } from "@/lib/api";
 import {
   apiErrorMessage,
   feeApprovalBlocker,
+  type ApiInquiry,
   type ApiKanbanBoard,
   kanbanToCards,
+  withFeeApprovalCards,
   proposeFeesBody,
   scheduleTourBody,
   type ApiStudentConversion,
@@ -35,6 +37,7 @@ import {
 } from "@/lib/admissions-api";
 import { queryKeys } from "@/lib/query-client";
 import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
+import { useInBranchView } from "@/lib/hooks/use-branches";
 import { useTenantStore } from "@/lib/tenant-store";
 import type { AdmissionStage } from "@/types";
 import { cn } from "@/lib/utils";
@@ -78,7 +81,17 @@ export function AdmissionsPipeline() {
         branchId ? `/admissions/kanban?branchId=${encodeURIComponent(branchId)}` : "/admissions/kanban"
       ),
   });
-  const items = useMemo(() => (data ? kanbanToCards(data) : []), [data]);
+  // The board omits inquiries awaiting branch / company fee approval; fill "Proposed Fee" from the list.
+  const inquiriesQuery = useQuery({
+    queryKey: ["admissions", tenantId, "inquiries"],
+    queryFn: () => api.get<ApiInquiry[]>("/admissions/inquiries"),
+    enabled: !!tenantId,
+  });
+  const inBranch = useInBranchView(branchId);
+  const items = useMemo(
+    () => (data ? kanbanToCards(withFeeApprovalCards(data, inquiriesQuery.data ?? [], inBranch)) : []),
+    [data, inquiriesQuery.data, inBranch]
+  );
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMove | null>(null);
@@ -99,6 +112,7 @@ export function AdmissionsPipeline() {
     } finally {
       setSaving(false);
       void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["admissions", tenantId, "inquiries"] });
     }
   };
 

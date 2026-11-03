@@ -358,6 +358,35 @@ export function kanbanToCards(board: ApiKanbanBoard): AdmissionCard[] {
   return cards;
 }
 
+/** Stages between propose-fees and the Head Office lock: the board's "Proposed Fee" column. */
+const FEE_APPROVAL_STAGES: ApiPipelineStage[] = ["PENDING_BRANCH_FEE_APPROVAL", "BRANCH_FEE_APPROVED", "HO_FEE_LOCK"];
+
+/**
+ * `GET /admissions/kanban` leaves inquiries in these stages out of every column, so
+ * they vanished from the board until the lock. Adds them from `GET /admissions/inquiries`
+ * (only those `inBranch` accepts); a card the board already has is kept as is.
+ */
+export function withFeeApprovalCards(
+  board: ApiKanbanBoard,
+  inquiries: ApiInquiry[],
+  inBranch: (branchId: string | null | undefined) => boolean
+): ApiKanbanBoard {
+  const onBoard = new Set(
+    [
+      board.newInquiryColumn,
+      board.waitlistColumn,
+      board.tourScheduledColumn,
+      board.hoFeeLockColumn,
+      board.enrolUnpaidColumn,
+      board.enrolledColumn,
+    ].flatMap((column) => (column ?? []).map((c) => c.id))
+  );
+  const missing = inquiries.filter(
+    (i) => FEE_APPROVAL_STAGES.includes(i.stage) && !onBoard.has(i.id) && inBranch(i.branchId)
+  );
+  return missing.length ? { ...board, hoFeeLockColumn: [...(board.hoFeeLockColumn ?? []), ...missing] } : board;
+}
+
 /** Body for `POST /admissions/inquiries/{id}/schedule-tour`. */
 export function scheduleTourBody(values: {
   meetingKind: MeetingKind;
