@@ -17,6 +17,7 @@ const MARKETING_PREFIXES = [
   "/inquiry",
   "/enroll",
   "/apply",
+  "/staff-onboarding",
 ];
 
 const ADMIN_PREFIXES = [

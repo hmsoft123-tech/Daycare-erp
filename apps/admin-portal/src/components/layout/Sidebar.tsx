@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
+  ShieldAlert,
   GraduationCap,
   CalendarCheck,
   BookOpen,
@@ -125,11 +126,14 @@ const navGroups = [
   {
     label: "HR & Staff",
     items: [
+      { href: "/hr/dashboard", label: "HR Dashboard", icon: LayoutDashboard },
       { href: "/hr/inquiries", label: "Staff Inquiries", icon: Briefcase },
+      { href: "/hr/requisitions", label: "Job Requisitions", icon: ClipboardList },
       { href: "/hr/hire", label: "Hiring Wizard", icon: UserPlus },
       { href: "/hr/staff", label: "Staff Directory", icon: UserCog },
       { href: "/hr/users", label: "User Accounts", icon: KeyRound },
       { href: "/hr/leave", label: "Leave Management", icon: CalendarOff },
+      { href: "/hr/incidents", label: "Staff Incidents", icon: ShieldAlert },
       { href: "/hr/payroll", label: "Payroll", icon: Receipt },
       { href: "/hr/training", label: "Training & Induction", icon: Video },
     ],

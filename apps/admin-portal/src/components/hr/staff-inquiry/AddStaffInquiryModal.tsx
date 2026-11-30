@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, UserPlus, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,12 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { branches } from "@/data/branches";
-import type { StaffInquiryTag, StaffRole } from "@/types";
-import { toast } from "sonner";
-import { publicApi } from "@/lib/api";
+import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
-import { employmentApplicationBody, roleLabel } from "@/lib/staff-inquiries-api";
+import { useBranches } from "@/lib/hooks/use-branches";
+import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
+import { useTenantStore } from "@/lib/tenant-store";
+import type { CreateJobInquiryBody, HrJobInquiry } from "@/lib/hr-recruitment-api";
 
 type Props = {
   open: boolean;
@@ -28,65 +29,91 @@ type Props = {
   onSaved: () => void;
 };
 
-/**
- * Manual add goes through the same employment-application form as the public
- * link — the API has no staff-side create endpoint.
- */
+const SOURCES = [
+  { id: "WALK_IN", label: "Walk-in" },
+  { id: "REFERRAL", label: "Referral" },
+  { id: "WEBSITE_CAREERS", label: "Website / careers page" },
+  { id: "JOB_PORTAL", label: "Job portal" },
+  { id: "CAMPUS_POSTING", label: "Campus posting" },
+  { id: "AGENCY", label: "Agency" },
+];
+
+const PRIORITIES = ["Normal", "High Priority", "Urgent"];
+
+const EMPTY = {
+  name: "",
+  email: "",
+  phone: "",
+  position: "",
+  cnic: "",
+  city: "",
+  qualification: "",
+  experience: "",
+  expectedSalary: "",
+  noticeDays: "",
+  resumeUrl: "",
+  notes: "",
+};
+
+/** Staff-side create: `POST /hr/recruitment/inquiries` (walk-ins, referrals, CVs received by email). */
 export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [role, setRole] = useState<StaffRole>("teacher");
-  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
-  const [experienceYears, setExperienceYears] = useState("0");
-  const [qualification, setQualification] = useState("");
+  const api = useApiClient();
+  const tenantId = useTenantStore((s) => s.tenantId) ?? "";
+  const { branches } = useBranches();
+  const selectedBranch = useBranchFilter();
+  const [v, setV] = useState(EMPTY);
+  const [branchId, setBranchId] = useState("");
+  const [source, setSource] = useState("WALK_IN");
+  const [priority, setPriority] = useState("Normal");
   const [saving, setSaving] = useState(false);
-  const [tag, setTag] = useState<StaffInquiryTag>("online");
-  const [description, setDescription] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const reset = () => {
-    setName("");
-    setEmail("");
-    setPhone("");
-    setRole("teacher");
-    setBranchId(branches[0]?.id ?? "");
-    setExperienceYears("0");
-    setQualification("");
-    setTag("online");
-    setDescription("");
+  useEffect(() => {
+    if (!open) return;
+    setV(EMPTY);
+    setBranchId(selectedBranch ?? branches[0]?.code ?? "");
+    setSource("WALK_IN");
+    setPriority("Normal");
     setErrors({});
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
-  const handleClose = () => {
-    reset();
-    onClose();
-  };
+  const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) =>
+    setV((prev) => ({ ...prev, [key]: e.target.value }));
 
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (name.trim().length < 2) next.name = "Name required";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = "Valid email required";
-    if (phone.trim().length < 10) next.phone = "Valid phone required";
+    if (v.name.trim().length < 2) next.name = "Name required";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) next.email = "Valid email required";
+    if (v.phone.trim().length < 10) next.phone = "Valid phone required";
+    if (!v.position.trim()) next.position = "Position required";
+    if (v.expectedSalary && Number.isNaN(Number(v.expectedSalary))) next.expectedSalary = "Enter a number";
+    if (v.resumeUrl && !/^https?:\/\//i.test(v.resumeUrl.trim())) next.resumeUrl = "Must start with http(s)://";
     setErrors(next);
     if (Object.keys(next).length) return;
 
+    const body: CreateJobInquiryBody = {
+      applicantName: v.name.trim(),
+      email: v.email.trim().toLowerCase(),
+      phone: v.phone.trim(),
+      positionApplied: v.position.trim(),
+      cnicOrPassport: v.cnic.trim() || undefined,
+      city: v.city.trim() || undefined,
+      highestQualification: v.qualification.trim() || undefined,
+      yearsOfExperience: v.experience.trim() || undefined,
+      expectedSalary: v.expectedSalary ? Number(v.expectedSalary) : undefined,
+      noticePeriodDays: v.noticeDays ? Number(v.noticeDays) : undefined,
+      resumeUrl: v.resumeUrl.trim() || undefined,
+      notes: v.notes.trim() || undefined,
+      source,
+      priorityBadge: priority === "Normal" ? undefined : priority,
+      companyId: tenantId || undefined,
+      branchId: branchId || undefined,
+    };
+
     setSaving(true);
     try {
-      await publicApi.post(
-        "/forms/employment-application",
-        employmentApplicationBody({
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim(),
-          position: roleLabel(role),
-          branchId,
-          experienceYears: Number(experienceYears) || 0,
-          qualification,
-          tag,
-          notes: description,
-        })
-      );
+      await api.post<HrJobInquiry>("/hr/recruitment/inquiries", body);
     } catch (e) {
       toast.error(apiErrorMessage(e, "Could not add the candidate."));
       return;
@@ -94,108 +121,129 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
       setSaving(false);
     }
     onSaved();
-    toast.success("Staff inquiry added to pipeline");
-    reset();
+    toast.success("Candidate added to the pipeline");
     onClose();
   };
 
   return (
-    <ModalPortal open={open} onClose={handleClose} maxWidth="max-w-lg">
+    <ModalPortal open={open} onClose={saving ? () => undefined : onClose} maxWidth="max-w-xl">
       <div className="flex shrink-0 items-start justify-between border-b border-[#F1F3F5] px-6 py-5">
         <div>
           <h2 className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
             <UserPlus className="h-5 w-5 text-brand-500" />
-            Add Staff Inquiry
+            Add candidate
           </h2>
-          <p className="mt-1 text-sm text-muted">Manually log a candidate into the hiring pipeline.</p>
+          <p className="mt-1 text-sm text-muted">Log a walk-in, referral or emailed CV into the pipeline.</p>
         </div>
-        <button type="button" onClick={handleClose} className="rounded-full p-2 text-muted hover:bg-bg" aria-label="Close">
+        <button type="button" onClick={onClose} disabled={saving} className="rounded-full p-2 text-muted hover:bg-bg" aria-label="Close">
           <X className="h-5 w-5" />
         </button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-        <div>
-          <Label htmlFor="staffName">Full name</Label>
-          <Input id="staffName" className="mt-1" value={name} onChange={(e) => setName(e.target.value)} />
-          {errors.name && <p className="mt-1 text-xs text-danger">{errors.name}</p>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="cName">Full name</Label>
+            <Input id="cName" className="mt-1" value={v.name} onChange={set("name")} />
+            {errors.name && <p className="mt-1 text-xs text-danger">{errors.name}</p>}
+          </div>
+          <div>
+            <Label htmlFor="cPosition">Position applied for</Label>
+            <Input id="cPosition" className="mt-1" placeholder="e.g. Lead Montessori Teacher" value={v.position} onChange={set("position")} />
+            {errors.position && <p className="mt-1 text-xs text-danger">{errors.position}</p>}
+          </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <Label htmlFor="staffEmail">Email</Label>
-            <Input id="staffEmail" type="email" className="mt-1" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Label htmlFor="cEmail">Email</Label>
+            <Input id="cEmail" type="email" className="mt-1" value={v.email} onChange={set("email")} />
             {errors.email && <p className="mt-1 text-xs text-danger">{errors.email}</p>}
           </div>
           <div>
-            <Label htmlFor="staffPhone">Phone</Label>
-            <Input id="staffPhone" className="mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Label htmlFor="cPhone">Phone</Label>
+            <Input id="cPhone" className="mt-1" placeholder="+92…" value={v.phone} onChange={set("phone")} />
             {errors.phone && <p className="mt-1 text-xs text-danger">{errors.phone}</p>}
-          </div>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <Label>Role</Label>
-            <Select value={role} onValueChange={(v) => setRole(v as StaffRole)}>
-              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="teacher">Teacher</SelectItem>
-                <SelectItem value="therapist">Therapist</SelectItem>
-                <SelectItem value="admin">Admin</SelectItem>
-                <SelectItem value="support">Support</SelectItem>
-                <SelectItem value="accountant">Accountant</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="exp">Years of experience</Label>
-            <Input id="exp" type="number" min={0} className="mt-1" value={experienceYears} onChange={(e) => setExperienceYears(e.target.value)} />
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label>Branch</Label>
             <Select value={branchId} onValueChange={setBranchId}>
-              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="mt-1"><SelectValue placeholder="Select branch" /></SelectTrigger>
               <SelectContent>
                 {branches.map((b) => (
-                  <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                  <SelectItem key={b.code} value={b.code}>{b.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label>Source tag</Label>
-            <Select value={tag} onValueChange={(v) => setTag(v as StaffInquiryTag)}>
+            <Label htmlFor="cCnic">CNIC / passport (optional)</Label>
+            <Input id="cCnic" className="mt-1" placeholder="42101-1234567-8" value={v.cnic} onChange={set("cnic")} />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="cQual">Highest qualification</Label>
+            <Input id="cQual" className="mt-1" placeholder="e.g. M.Ed Early Childhood" value={v.qualification} onChange={set("qualification")} />
+          </div>
+          <div>
+            <Label htmlFor="cExp">Experience</Label>
+            <Input id="cExp" className="mt-1" placeholder="e.g. 4 years" value={v.experience} onChange={set("experience")} />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <Label htmlFor="cCity">City</Label>
+            <Input id="cCity" className="mt-1" value={v.city} onChange={set("city")} />
+          </div>
+          <div>
+            <Label htmlFor="cSalary">Expected salary</Label>
+            <Input id="cSalary" inputMode="numeric" className="mt-1" value={v.expectedSalary} onChange={set("expectedSalary")} />
+            {errors.expectedSalary && <p className="mt-1 text-xs text-danger">{errors.expectedSalary}</p>}
+          </div>
+          <div>
+            <Label htmlFor="cNotice">Notice (days)</Label>
+            <Input id="cNotice" type="number" min={0} className="mt-1" value={v.noticeDays} onChange={set("noticeDays")} />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Label>Source</Label>
+            <Select value={source} onValueChange={setSource}>
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="online">Online</SelectItem>
-                <SelectItem value="referral">Referral</SelectItem>
-                <SelectItem value="walk_in">Walk-in</SelectItem>
-                <SelectItem value="campus_posting">Campus posting</SelectItem>
-                <SelectItem value="agency">Agency</SelectItem>
-                <SelectItem value="hot_lead">Hot lead</SelectItem>
+                {SOURCES.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Priority</Label>
+            <Select value={priority} onValueChange={setPriority}>
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PRIORITIES.map((p) => (
+                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
         </div>
         <div>
-          <Label htmlFor="staffQualification">Highest qualification</Label>
-          <Input
-            id="staffQualification"
-            className="mt-1"
-            placeholder="e.g. B.Ed, Montessori diploma"
-            value={qualification}
-            onChange={(e) => setQualification(e.target.value)}
-          />
+          <Label htmlFor="cResume">CV link (optional)</Label>
+          <Input id="cResume" className="mt-1" placeholder="https://…" value={v.resumeUrl} onChange={set("resumeUrl")} />
+          {errors.resumeUrl && <p className="mt-1 text-xs text-danger">{errors.resumeUrl}</p>}
         </div>
         <div>
-          <Label htmlFor="staffDesc">Description / notes</Label>
-          <Textarea id="staffDesc" className="mt-1" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <Label htmlFor="cNotes">Notes</Label>
+          <Textarea id="cNotes" className="mt-1" rows={3} value={v.notes} onChange={set("notes")} />
         </div>
       </div>
 
       <div className="flex shrink-0 justify-end gap-3 border-t border-[#F1F3F5] bg-bg/40 px-6 py-4">
-        <Button type="button" variant="outline" onClick={handleClose}>Cancel</Button>
+        <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
         <Button type="button" onClick={() => void submit()} disabled={saving}>
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
           Add to pipeline

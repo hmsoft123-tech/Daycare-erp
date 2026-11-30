@@ -1,14 +1,11 @@
 import { PageHeader } from "@/components/layout/PageHeader";
-import { StaffDirectory } from "@/components/hr/StaffDirectory";
-import { getStaff } from "@/lib/mock-service";
+import { ApiStaffDirectory } from "@/components/hr/staff/ApiStaffDirectory";
 
-export default async function StaffPage() {
-  const staff = await getStaff();
-
+export default function StaffPage() {
   return (
     <>
-      <PageHeader title="Staff Directory" subtitle="Teachers, therapists, and support staff" />
-      <StaffDirectory staff={staff} />
+      <PageHeader title="Staff Directory" subtitle="Teachers, therapists and support staff" />
+      <ApiStaffDirectory />
     </>
   );
 }

@@ -23,6 +23,8 @@ export const Roles = {
   FinanceAdmin: "FINANCE_ADMIN",
   ReadonlyAuditor: "READONLY_AUDITOR",
   Parent: "PARENT",
+  /** HR staff — named in the HR API doc (modules 7.x) */
+  Hr: "HR",
   // Older role names some tokens may still carry
   InventoryManager: "INVENTORY_MANAGER",
   TempSubstituteTeacher: "TEMP_SUBSTITUTE_TEACHER",
@@ -63,6 +65,7 @@ export const ROLE_LABELS: Record<string, string> = {
   FINANCE_ADMIN: "Finance Admin",
   READONLY_AUDITOR: "Auditor (read-only)",
   PARENT: "Parent",
+  HR: "HR",
   INVENTORY_MANAGER: "Inventory Manager",
   TEMP_SUBSTITUTE_TEACHER: "Substitute Teacher",
 };
@@ -218,8 +221,25 @@ export const CAPABILITIES = {
   "staff.accounts": { roles: [...TOP, R.Admin, R.BranchAdmin], source: "provisional" },
 
   // ── Modules without an API yet (provisional) ────────────────────────
-  /** Staff hiring rides on the admissions endpoints today */
-  "hr.manage": { roles: [...TOP, R.Admin, R.BranchAdmin], source: "provisional" },
+  // ── HR (API modules 7.x) ────────────────────────────────────────────
+  /** HR screens in general; narrowed per module as each one is integrated */
+  "hr.manage": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
+  /** Recruitment kanban, interviews, offers, document verification (doc: COMPANY_ADMIN, BRANCH_ADMIN, HR; ADMIN is the tenant owner) */
+  "hr.recruitment": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "api" },
+  /** Staff profiles, leave, shifts, qualifications, training, references, requisitions (`/hr/staff`, `/hr/operations/**`) — the spec names no roles */
+  "hr.staff": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
+  /** Approving vacancy requisitions — kept to company level until the backend says otherwise */
+  "hr.requisitionApprove": { roles: [...TOP, R.Admin], source: "provisional" },
+  /** Generate salary sheets, record advance loans, send records to review (`/hr/governance/payroll/**`) */
+  "hr.payroll": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr, R.FinanceAdmin, R.Accountant], source: "provisional" },
+  /** Lock and disburse payroll — finance / company level only */
+  "hr.payrollLock": { roles: [...TOP, R.Admin, R.FinanceAdmin], source: "provisional" },
+  /** Executive HR dashboard (doc 7.10: COMPANY_ADMIN, BRANCH_ADMIN, HR; ADMIN is the tenant owner) */
+  "hr.analytics": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "api" },
+  /** Incidents, disciplinary actions, grievances, resignations & clearance (`/hr/governance/**`) — no roles in the spec */
+  "hr.governance": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
+  /** Do-not-rehire registry (doc 7.9: COMPANY_ADMIN only; ADMIN is the tenant owner) */
+  "hr.blacklist": { roles: [...TOP, R.Admin], source: "api" },
   "classroom.view": {
     roles: [...TOP, R.Admin, R.Staff, R.Teacher, R.TempSubstituteTeacher, R.BranchAdmin],
     source: "provisional",
@@ -293,6 +313,13 @@ const ROUTE_RULES: [prefix: string, capability: Capability][] = [
   ["/hr/training", "erp.access"],
   ["/hr/leave", "erp.access"],
   ["/hr/users", "staff.accounts"],
+  ["/hr/inquiries", "hr.recruitment"],
+  ["/hr/hire", "hr.recruitment"],
+  ["/hr/staff", "hr.staff"],
+  ["/hr/requisitions", "hr.staff"],
+  ["/hr/payroll", "hr.payroll"],
+  ["/hr/dashboard", "hr.analytics"],
+  ["/hr/incidents", "hr.governance"],
   ["/hr", "hr.manage"],
   ["/parents", "family.manage"],
   ["/communications", "family.manage"],

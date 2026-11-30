@@ -1,92 +1,152 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { StaffInquiryBoard } from "@/components/hr/staff-inquiry/StaffInquiryBoard";
 import { AddStaffInquiryModal } from "@/components/hr/staff-inquiry/AddStaffInquiryModal";
+import type { ScheduleInterviewBody } from "@/components/hr/staff-inquiry/ScheduleInterviewModal";
+import type { OfferTerms } from "@/components/hr/staff-inquiry/OfferLinkModal";
 import { PublicInquiryLinkBanner } from "@/components/admissions/PublicInquiryLinkBanner";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { useApiClient } from "@/lib/api";
-import { apiErrorMessage, type ApiKanbanBoard } from "@/lib/admissions-api";
-import { interviewBody, kanbanToStaffCards, roleLabel } from "@/lib/staff-inquiries-api";
-import { applyHiringOverlay, useStaffHiringStore } from "@/lib/staff-hiring-store";
-import { queryKeys } from "@/lib/query-client";
+import { apiErrorMessage } from "@/lib/admissions-api";
+import {
+  kanbanCards,
+  type HrInterview,
+  type HrJobInquiry,
+  type HrKanbanBoard,
+  type HrKanbanCard,
+  type HrPipelineStage,
+} from "@/lib/hr-recruitment-api";
 import { useTenantStore } from "@/lib/tenant-store";
-import type { StaffInquiryCard } from "@/types";
+import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
+import { branchLabel, useBranches, useInBranchView } from "@/lib/hooks/use-branches";
 import { useAccess } from "@/components/security/Can";
 
-/**
- * Staff hiring pipeline backed by the KinderPilot API. Candidates are the
- * employment-application inquiries on `GET /admissions/kanban`; interviews and
- * the talent pool persist through the admissions endpoints, offer / hire stay local.
- */
+/** Recruitment pipeline on `GET /hr/recruitment/kanban` (module 7.2). */
 export function StaffInquiryPageClient() {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const tenantId = useTenantStore((s) => s.tenantId) ?? "";
-  const queryKey = queryKeys.admissions(tenantId, null);
-  const [addOpen, setAddOpen] = useState(false);
+  const branchId = useBranchFilter() ?? null;
+  const { branches } = useBranches();
+  const inView = useInBranchView(branchId);
   const access = useAccess();
+  const canManage = access("hr.recruitment");
+  const [addOpen, setAddOpen] = useState(false);
+
+  const queryKey = useMemo(() => ["hr-recruitment", tenantId, branchId] as const, [tenantId, branchId]);
 
   const { data, isPending, isError, error, refetch, isFetching } = useQuery({
     queryKey,
-    queryFn: () => api.get<ApiKanbanBoard>("/admissions/kanban"),
+    queryFn: () =>
+      api.get<HrKanbanBoard>(
+        `/hr/recruitment/kanban${branchId ? `?branchId=${encodeURIComponent(branchId)}` : ""}`
+      ),
   });
 
-  const hiring = useStaffHiringStore((s) => s.byTenant[tenantId]);
-  const saveHiring = useStaffHiringStore((s) => s.save);
-  const apiCards = useMemo(() => (data ? kanbanToStaffCards(data) : []), [data]);
-  const items = useMemo(() => applyHiringOverlay(apiCards, hiring), [apiCards, hiring]);
+  // The backend scopes branch admins itself; this also hides other branches when one is picked.
+  const cards = useMemo(() => kanbanCards(data).filter((c) => !c.branchId || inView(c.branchId)), [data, inView]);
 
-  /** Runs one write, then reloads so the board shows what the backend stored. */
-  const run = async (call: () => Promise<unknown>, success: string) => {
+  const reload = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: ["hr-recruitment", tenantId] }),
+    [queryClient, tenantId]
+  );
+
+  const guard = (action: string): boolean => {
+    if (canManage) return true;
+    toast.error(`Your role cannot ${action}`);
+    reload(); // undo the optimistic move
+    return false;
+  };
+
+  const onMoveStage = async (card: HrKanbanCard, to: HrPipelineStage, notes?: string) => {
+    if (!guard("move candidates")) return;
     try {
-      await call();
-      toast.success(success);
+      await api.put<HrJobInquiry>(`/hr/recruitment/inquiries/${card.id}/stage`, { stage: to, notes });
+      toast.success(`${card.applicantName} moved`);
     } catch (e) {
-      toast.error(apiErrorMessage(e, "Could not update the candidate."));
+      toast.error(apiErrorMessage(e, "Could not move the candidate."));
     } finally {
-      void queryClient.invalidateQueries({ queryKey });
+      reload();
     }
   };
 
-  const denied = async (action: string) => {
-    toast.error(`Your role cannot ${action}`);
-    void queryClient.invalidateQueries({ queryKey }); // undo the optimistic move
+  const onScheduleInterview = async (
+    card: HrKanbanCard,
+    body: ScheduleInterviewBody,
+    to: HrPipelineStage
+  ): Promise<boolean> => {
+    if (!guard("schedule interviews")) return false;
+    try {
+      await api.post<HrInterview>(`/hr/recruitment/inquiries/${card.id}/schedule-interview`, body);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not schedule the interview."));
+      return false;
+    }
+    // Scheduling may or may not advance the stage itself — make sure it lands where it was dropped.
+    try {
+      const after = await api.get<HrJobInquiry>(`/hr/recruitment/inquiries/${card.id}`);
+      if (after.stage !== to) await api.put(`/hr/recruitment/inquiries/${card.id}/stage`, { stage: to });
+    } catch {
+      /* the interview is saved; the reload shows the real stage */
+    }
+    toast.success("Interview scheduled");
+    return true;
   };
 
-  const onOfferSaved = (card: StaffInquiryCard, patch: Partial<StaffInquiryCard>) => {
-    const apiCard = apiCards.find((c) => c.id === card.id);
-    if (apiCard) saveHiring(tenantId, apiCard, patch);
+  const onExtendOffer = async (card: HrKanbanCard, terms: OfferTerms): Promise<string | null> => {
+    if (!guard("extend offers")) return null;
+    try {
+      const res = await api.post<HrJobInquiry>(`/hr/recruitment/inquiries/${card.id}/offer`, terms);
+      if (!res.onboardingToken) {
+        toast.error("Offer saved, but the API returned no onboarding token.");
+        return null;
+      }
+      toast.success("Offer extended — onboarding link ready");
+      return res.onboardingToken;
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not extend the offer."));
+      return null;
+    }
   };
 
   return (
     <>
       <PageHeader
         title="Staff Inquiries"
-        subtitle="Hiring pipeline — inquiry → interview → offer → hired"
+        subtitle="Recruitment pipeline: applicant → interview → demo → offer → onboarding → hired"
       >
-        <Button type="button" onClick={() => setAddOpen(true)}>
-          <UserPlus className="h-4 w-4" />
-          Add Inquiry
-        </Button>
+        {canManage && (
+          <Button type="button" onClick={() => setAddOpen(true)}>
+            <UserPlus className="h-4 w-4" />
+            Add candidate
+          </Button>
+        )}
       </PageHeader>
       <PublicInquiryLinkBanner
         title="Public employment inquiry link"
-        description="Candidates open this link, choose Employment, and land in Staff Inquiries — same flow as admissions."
+        description="Candidates open this link and choose Employment to send an application."
         inquiryType="employment"
       />
-      <div className="mb-4 rounded-2xl border border-brand-100 bg-brand-50/50 px-4 py-3 text-sm text-brand-900">
-        <p className="font-semibold">Secure hire application (employee file)</p>
-        <p className="mt-1 text-xs text-brand-800/90">
-          From Offer / Hire, create an apply link — candidates only see hiring-time documents.
-          Interviews and the talent pool are saved to the server; offer and hire details are kept in
-          this browser until the API adds a hiring step.
-        </p>
-      </div>
+
+      {data && (
+        <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          {[
+            { label: "Candidates", value: data.totalCandidates ?? cards.length },
+            { label: "Urgent openings", value: data.urgentOpenings ?? 0 },
+            { label: "Substitute pool", value: data.substitutePoolCount ?? 0 },
+          ].map((s) => (
+            <div key={s.label} className="rounded-2xl bg-surface px-4 py-3 shadow-card">
+              <p className="text-xs text-muted">{s.label}</p>
+              <p className="font-heading text-2xl font-bold text-heading">{s.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       {isPending ? (
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
@@ -95,9 +155,7 @@ export function StaffInquiryPageClient() {
         </div>
       ) : isError ? (
         <div className="rounded-2xl bg-surface p-8 text-center shadow-card">
-          <p className="text-sm font-medium text-danger">
-            {apiErrorMessage(error, "Could not load staff inquiries.")}
-          </p>
+          <p className="text-sm font-medium text-danger">{apiErrorMessage(error, "Could not load candidates.")}</p>
           <Button variant="outline" className="mt-4" onClick={() => void refetch()}>
             Try again
           </Button>
@@ -111,39 +169,17 @@ export function StaffInquiryPageClient() {
             </p>
           )}
           <StaffInquiryBoard
-            inquiries={items}
-            onScheduleInterview={(card, values) =>
-              !access("admissions.update")
-                ? denied("schedule interviews")
-                : run(
-                () => api.post(`/admissions/inquiries/${card.id}/schedule-tour`, interviewBody(values)),
-                "Interview scheduled"
-              )
-            }
-            onTalentPool={(card) =>
-              !access("admissions.waitlist")
-                ? denied("move candidates to the talent pool")
-                : run(
-                () =>
-                  api.post("/admissions/waitlist", {
-                    inquiryId: Number(card.id),
-                    desiredClassroomOrGrade:
-                      apiCards.find((c) => c.id === card.id)?.position || roleLabel(card.role),
-                    priorityReason: "Talent pool",
-                  }),
-                "Moved to talent pool"
-              )
-            }
-            onOfferSaved={onOfferSaved}
+            cards={cards}
+            branchName={(id) => (id ? branchLabel(branches, id) : undefined)}
+            onMoveStage={onMoveStage}
+            onScheduleInterview={onScheduleInterview}
+            onExtendOffer={onExtendOffer}
+            onSettled={reload}
           />
         </>
       )}
 
-      <AddStaffInquiryModal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        onSaved={() => void queryClient.invalidateQueries({ queryKey })}
-      />
+      <AddStaffInquiryModal open={addOpen} onClose={() => setAddOpen(false)} onSaved={reload} />
     </>
   );
 }

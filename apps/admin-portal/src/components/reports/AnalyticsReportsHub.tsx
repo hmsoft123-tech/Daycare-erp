@@ -10,6 +10,7 @@ import { BranchScorecard } from "@/components/reports/BranchScorecard";
 import { BranchMap } from "@/components/reports/BranchMap";
 import { RevenueChart } from "@/components/dashboard/RevenueChart";
 import { AnalyticsExtras } from "@/components/reports/AnalyticsExtras";
+import { HrAnalyticsPanel } from "@/components/hr/HrAnalyticsPanel";
 import { CategoryNav, SectionCategory } from "@/components/layout/SectionCategory";
 import { cn } from "@/lib/utils";
 import type { BranchScorecard as BranchScorecardType, BranchRevenue, RevenueDataPoint } from "@/types";
@@ -233,8 +234,9 @@ export function AnalyticsReportsHub({ scorecards, branchRevenue, revenue }: Prop
           id="analytics-people"
           eyebrow="People & engagement"
           title="Staff training & parent portal"
-          description="HR completion and parent engagement demos."
+          description="Live HR metrics, then training completion and parent engagement demos."
         >
+          <HrAnalyticsPanel compact />
           <AnalyticsExtras show="people" />
           <ModuleCards modules={MODULE_GROUPS.find((g) => g.category === "people")!.modules} />
         </SectionCategory>

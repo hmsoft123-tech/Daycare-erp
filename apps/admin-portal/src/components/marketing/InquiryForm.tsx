@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { usePublicFormOptions } from "@/lib/public-form-options";
+import { usePublicCareerJobs, usePublicFormOptions, validWidgetKey } from "@/lib/public-form-options";
 import { toast } from "sonner";
 import type { InquiryType } from "@/types";
 import { cn } from "@/lib/utils";
@@ -40,7 +40,7 @@ const inquirySchema = z
     branchId: z.string().optional(),
     preferredStartDate: z.string().optional(),
     schedulePreference: z.enum(["full_time", "part_time", "half_day"]).optional(),
-    positionInterest: z.enum(["Teacher", "Therapist", "Admin", "Support"]).optional(),
+    positionInterest: z.string().optional(),
     experienceYears: z.number().optional(),
     resumeNote: z.string().optional(),
     qualification: z.string().optional(),
@@ -144,6 +144,12 @@ function InquiryFormInner({ variant = "card", schoolName = "Kinder Pilot" }: Inq
   const selectedBranch = watch("branchId");
   // The shareable link carries the school's widget key, which unlocks its live branch / program lists.
   const { branches, programs, live, loading } = usePublicFormOptions(searchParams.get("key"), selectedBranch);
+  const widgetKey = validWidgetKey(searchParams.get("key"));
+  // Open vacancies (approved requisitions) replace the generic position list when there are any.
+  const jobs = usePublicCareerJobs(widgetKey);
+  const positions = jobs.length
+    ? Array.from(new Set(jobs.filter((j) => !selectedBranch || !j.branchCode || j.branchCode === selectedBranch).map((j) => j.jobTitle)))
+    : ["Teacher", "Assistant Teacher", "Therapist", "Admin", "Support"];
 
   // A program picked for another branch may not be offered at this one.
   const selectedProgram = watch("program");
@@ -165,7 +171,21 @@ function InquiryFormInner({ variant = "card", schoolName = "Kinder Pilot" }: Inq
     }
     const parentName = `${data.guardianFirstName} ${data.guardianLastName}`.trim();
     try {
-      if (data.inquiryType === "employment") {
+      if (data.inquiryType === "employment" && widgetKey) {
+        // Careers endpoint: the application lands on the HR recruitment board.
+        await publicApi.post(`/widget/${widgetKey}/careers/inquiries`, {
+          applicantName: parentName,
+          email: data.email,
+          phone: data.phone,
+          branchCode: data.branchId || undefined,
+          positionApplied: data.positionInterest ?? "",
+          highestQualification: data.qualification || undefined,
+          yearsOfExperience: data.experienceYears != null && !Number.isNaN(data.experienceYears) ? Math.round(data.experienceYears) : undefined,
+          notes: [data.resumeNote, data.message].filter(Boolean).join(" · ") || undefined,
+          website: typeof window !== "undefined" ? window.location.origin : undefined,
+        });
+      } else if (data.inquiryType === "employment") {
+        // No widget key on the link: the older public form, which files an admissions inquiry.
         await publicApi.post(
           "/forms/employment-application",
           employmentApplicationBody({
@@ -369,14 +389,13 @@ function InquiryFormInner({ variant = "card", schoolName = "Kinder Pilot" }: Inq
               <Label>Position of Interest</Label>
               <Select
                 value={watch("positionInterest")}
-                onValueChange={(v) => setValue("positionInterest", v as "Teacher" | "Therapist" | "Admin" | "Support")}
+                onValueChange={(v) => setValue("positionInterest", v)}
               >
-                <SelectTrigger><SelectValue placeholder="Select position" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={jobs.length ? "Select an open position" : "Select position"} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Teacher">Teacher</SelectItem>
-                  <SelectItem value="Therapist">Therapist</SelectItem>
-                  <SelectItem value="Admin">Admin</SelectItem>
-                  <SelectItem value="Support">Support</SelectItem>
+                  {positions.map((p) => (
+                    <SelectItem key={p} value={p}>{p}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
               {errors.positionInterest && <p className="mt-1 text-xs text-red-600">{errors.positionInterest.message}</p>}

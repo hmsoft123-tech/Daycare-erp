@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -12,41 +12,30 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import { Loader2, X } from "lucide-react";
 import { StaffInquiryCardView } from "./StaffInquiryCard";
-import {
-  ScheduleInterviewModal,
-  type ScheduleInterviewValues,
-} from "./ScheduleInterviewModal";
-import { HireOfferModal, type HireOfferValues } from "./HireOfferModal";
-import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
-import { staff } from "@/data/staff";
-import { issueStaffIdCard } from "@/lib/id-card-store";
-import { generateStaffCardNumber } from "@/lib/id-card";
-import { IdCardPreviewModal } from "@/components/id-cards/IdCardPreviewModal";
-import { addMonths, mergeEmployeeFile } from "@/lib/employee-file";
-import { defaultShiftForRole } from "@/lib/salary-determination";
-import type { PortalIdCard, Staff, StaffInquiryCard, StaffInquiryStage } from "@/types";
+import { ScheduleInterviewModal, type ScheduleInterviewBody } from "./ScheduleInterviewModal";
+import { OfferLinkModal, type OfferTerms } from "./OfferLinkModal";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { ModalPortal } from "@/components/ui/modal-portal";
+import { HR_STAGES, stageLabel, type HrKanbanCard, type HrPipelineStage } from "@/lib/hr-recruitment-api";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
 
-const STAGES: { id: StaffInquiryStage; label: string; color: string }[] = [
-  { id: "new_inquiry", label: "New Inquiry", color: "border-blue-400" },
-  { id: "interview_scheduled", label: "Interview Scheduled", color: "border-purple-400" },
-  { id: "offer_pending", label: "Offer Pending", color: "border-orange-400" },
-  { id: "hired", label: "Hired", color: "border-emerald-400" },
-  { id: "waitlist", label: "Talent Pool", color: "border-amber-400" },
-];
-
-type PendingMove =
-  | { kind: "interview"; cardId: string; to: StaffInquiryStage }
-  | { kind: "offer"; cardId: string; to: StaffInquiryStage };
+type Pending =
+  | { kind: "interview"; card: HrKanbanCard; to: HrPipelineStage }
+  | { kind: "offer"; card: HrKanbanCard }
+  | { kind: "confirm"; card: HrKanbanCard; to: HrPipelineStage };
 
 function KanbanColumn({
   stage,
   cards,
+  branchName,
 }: {
-  stage: (typeof STAGES)[number];
-  cards: StaffInquiryCard[];
+  stage: (typeof HR_STAGES)[number];
+  cards: HrKanbanCard[];
+  branchName: (branchId: string | null | undefined) => string | undefined;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
 
@@ -54,20 +43,18 @@ function KanbanColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        "min-w-[280px] flex-1 rounded-2xl border-t-4 bg-bg p-3",
+        "min-w-[260px] flex-1 rounded-2xl border-t-4 bg-bg p-3",
         stage.color,
         isOver && "ring-2 ring-brand-500/40 bg-brand-50"
       )}
     >
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold text-heading">{stage.label}</h3>
-        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-muted">
-          {cards.length}
-        </span>
+        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-muted">{cards.length}</span>
       </div>
       <div className="space-y-3">
         {cards.map((card) => (
-          <StaffInquiryCardView key={card.id} card={card} />
+          <StaffInquiryCardView key={card.id} card={card} branchName={branchName(card.branchId)} />
         ))}
       </div>
     </div>
@@ -75,97 +62,80 @@ function KanbanColumn({
 }
 
 type BoardProps = {
-  inquiries: StaffInquiryCard[];
-  /** API mode: persist the interview (the board reloads afterwards) */
-  onScheduleInterview?: (card: StaffInquiryCard, values: ScheduleInterviewValues) => Promise<void>;
-  /** API mode: persist a move into the talent pool */
-  onTalentPool?: (card: StaffInquiryCard) => Promise<void>;
-  /** Offer / hire details to keep — the API has no step for them yet */
-  onOfferSaved?: (card: StaffInquiryCard, patch: Partial<StaffInquiryCard>) => void;
+  cards: HrKanbanCard[];
+  branchName: (branchId: string | null | undefined) => string | undefined;
+  /** `PUT …/stage` — plain moves, hire and reject */
+  onMoveStage: (card: HrKanbanCard, to: HrPipelineStage, notes?: string) => Promise<void>;
+  /** `POST …/schedule-interview`, then the stage the card was dropped on */
+  onScheduleInterview: (card: HrKanbanCard, body: ScheduleInterviewBody, to: HrPipelineStage) => Promise<boolean>;
+  /** `POST …/offer` — resolves to the onboarding token */
+  onExtendOffer: (card: HrKanbanCard, terms: OfferTerms) => Promise<string | null>;
+  /** Called when a modal closes, so the board reloads what the backend stored */
+  onSettled: () => void;
 };
 
 export function StaffInquiryBoard({
-  inquiries,
+  cards,
+  branchName,
+  onMoveStage,
   onScheduleInterview,
-  onTalentPool,
-  onOfferSaved,
+  onExtendOffer,
+  onSettled,
 }: BoardProps) {
-  const apiMode = !!onTalentPool;
-  const branchId = useBranchFilter();
-  const filtered = useMemo(
-    () => (branchId ? inquiries.filter((a) => a.branchId === branchId) : inquiries),
-    [inquiries, branchId]
-  );
-
-  const [items, setItems] = useState<StaffInquiryCard[]>(filtered);
+  const [items, setItems] = useState<HrKanbanCard[]>(cards);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [pending, setPending] = useState<PendingMove | null>(null);
-  const [issuedCard, setIssuedCard] = useState<PortalIdCard | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [confirmNotes, setConfirmNotes] = useState("");
+  const [confirmSaving, setConfirmSaving] = useState(false);
 
   useEffect(() => {
-    setItems(filtered);
-  }, [filtered]);
+    setItems(cards);
+  }, [cards]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
-  const applyMove = (cardId: string, to: StaffInquiryStage, patch: Partial<StaffInquiryCard> = {}) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === cardId ? { ...item, ...patch, stage: to, daysInStage: 0 } : item
-      )
-    );
-  };
+  const moveLocally = (id: number, to: HrPipelineStage) =>
+    setItems((prev) => prev.map((c) => (c.id === id ? { ...c, stage: to, daysInStage: 0 } : c)));
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
     if (!over) return;
+    const to = over.id as HrPipelineStage;
+    if (!HR_STAGES.some((s) => s.id === to)) return;
+    const card = items.find((c) => String(c.id) === active.id);
+    if (!card || card.stage === to) return;
 
-    const overStage = over.id as StaffInquiryStage;
-    if (!STAGES.some((s) => s.id === overStage)) return;
-
-    const card = items.find((i) => i.id === active.id);
-    if (!card || card.stage === overStage) return;
-
-    if (overStage === "interview_scheduled" && (apiMode || card.stage === "new_inquiry")) {
-      setPending({ kind: "interview", cardId: card.id, to: overStage });
-      return;
+    switch (to) {
+      case "INTERVIEW_SCHEDULED":
+      case "DEMO_ASSESSMENT":
+        setPending({ kind: "interview", card, to });
+        return;
+      case "OFFER_EXTENDED":
+        setPending({ kind: "offer", card });
+        return;
+      case "HIRED":
+      case "REJECTED":
+        setConfirmNotes("");
+        setPending({ kind: "confirm", card, to });
+        return;
+      default:
+        moveLocally(card.id, to);
+        void onMoveStage(card, to);
     }
-
-    if (overStage === "offer_pending" || overStage === "hired") {
-      setPending({ kind: "offer", cardId: card.id, to: overStage });
-      return;
-    }
-
-    if (apiMode) {
-      if (overStage === "waitlist") {
-        applyMove(card.id, overStage);
-        void onTalentPool(card);
-      } else {
-        toast.error("The API has no step that moves a candidate back to this stage");
-      }
-      return;
-    }
-
-    applyMove(card.id, overStage);
   };
 
-  const pendingCard = pending ? items.find((i) => i.id === pending.cardId) ?? null : null;
-  const offerLabel =
-    pending?.kind === "offer"
-      ? STAGES.find((s) => s.id === pending.to)?.label ?? "Offer"
-      : "Offer";
+  const close = () => {
+    setPending(null);
+    onSettled();
+  };
 
   const stageCounts = useMemo(
-    () =>
-      STAGES.map((s) => ({
-        ...s,
-        count: items.filter((c) => c.stage === s.id).length,
-      })),
+    () => HR_STAGES.map((s) => ({ ...s, count: items.filter((c) => c.stage === s.id).length })),
     [items]
   );
 
-  const activeCard = activeId ? items.find((i) => i.id === activeId) : null;
+  const activeCard = activeId ? items.find((c) => String(c.id) === activeId) : null;
 
   return (
     <>
@@ -184,9 +154,7 @@ export function StaffInquiryBoard({
             >
               <span className="text-xs font-bold text-muted">{i + 1}</span>
               <span className="text-xs font-semibold text-heading">{s.label}</span>
-              <span className="rounded-full bg-bg px-2 py-0.5 text-[10px] font-bold text-muted">
-                {s.count}
-              </span>
+              <span className="rounded-full bg-bg px-2 py-0.5 text-[10px] font-bold text-muted">{s.count}</span>
             </div>
           ))}
         </div>
@@ -195,135 +163,122 @@ export function StaffInquiryBoard({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
-        onDragStart={(e: DragStartEvent) => setActiveId(e.active.id as string)}
+        onDragStart={(e: DragStartEvent) => setActiveId(String(e.active.id))}
         onDragEnd={handleDragEnd}
       >
         <div className="flex gap-4 overflow-x-auto pb-4">
-          {STAGES.map((stage) => (
+          {HR_STAGES.map((stage) => (
             <KanbanColumn
               key={stage.id}
               stage={stage}
               cards={items.filter((c) => c.stage === stage.id)}
+              branchName={branchName}
             />
           ))}
         </div>
         <DragOverlay>
-          {activeCard ? <StaffInquiryCardView card={activeCard} /> : null}
+          {activeCard ? <StaffInquiryCardView card={activeCard} branchName={branchName(activeCard.branchId)} /> : null}
         </DragOverlay>
       </DndContext>
 
       <ScheduleInterviewModal
         open={pending?.kind === "interview"}
-        card={pending?.kind === "interview" ? pendingCard : null}
+        candidateName={pending?.kind === "interview" ? pending.card.applicantName : null}
+        defaultType={pending?.kind === "interview" && pending.to === "DEMO_ASSESSMENT" ? "CLASSROOM_DEMO" : "IN_PERSON"}
         onCancel={() => setPending(null)}
-        onConfirm={(values: ScheduleInterviewValues) => {
-          if (!pending || pending.kind !== "interview") return;
-          const card = items.find((i) => i.id === pending.cardId);
-          applyMove(pending.cardId, pending.to, values);
-          setPending(null);
-          if (onScheduleInterview && card) {
-            void onScheduleInterview(card, values);
-            return;
+        onConfirm={async (body) => {
+          if (pending?.kind !== "interview") return;
+          const to = body.interviewType === "CLASSROOM_DEMO" ? "DEMO_ASSESSMENT" : pending.to;
+          const ok = await onScheduleInterview(pending.card, body, to);
+          if (ok) {
+            moveLocally(pending.card.id, to);
+            close();
           }
-          toast.success("Interview scheduled");
         }}
       />
 
-      <HireOfferModal
+      <OfferLinkModal
         open={pending?.kind === "offer"}
-        card={pending?.kind === "offer" ? pendingCard : null}
-        targetStageLabel={offerLabel}
-        targetIsHired={pending?.kind === "offer" && pending.to === "hired"}
-        onCancel={() => setPending(null)}
-        onConfirm={async (values: HireOfferValues) => {
-          if (!pending || pending.kind !== "offer") return;
-          const hired = pending.to === "hired";
-          const card = items.find((i) => i.id === pending.cardId);
-          const patch: Partial<StaffInquiryCard> = {
-            role: values.role,
-            offeredSalary: values.offeredSalary,
-            joiningDate: values.joiningDate,
-            employmentType: values.employmentType,
-            offerNotes: values.offerNotes,
-            probationMonths: values.probationMonths,
-            employeeFile: values.employeeFile,
-            hireInviteToken: values.hireInviteToken,
-          };
-          applyMove(pending.cardId, pending.to, patch);
-          if (card) onOfferSaved?.(card, { ...patch, stage: pending.to, daysInStage: 0 });
-          setPending(null);
-
-          if (values.sendInviteOnly && !hired) {
-            toast.success("Offer saved — candidate apply link ready");
-            return;
-          }
-
-          if (hired && card) {
-            const id = `st-${card.id}-${Date.now()}`;
-            const employeeId = `KP-${String(100 + staff.length).padStart(3, "0")}`;
-            const cardNumber = generateStaffCardNumber(employeeId);
-            const joinDate = values.joiningDate || new Date().toISOString().slice(0, 10);
-            const employeeFile = mergeEmployeeFile(values.employeeFile, {
-              staff_id_card: {
-                received: true,
-                fileName: `${cardNumber}.pdf`,
-                receivedAt: new Date().toISOString().slice(0, 10),
-              },
-            });
-            const member: Staff = {
-              id,
-              name: card.name,
-              role: values.role,
-              branchId: card.branchId,
-              employeeId,
-              joinDate,
-              phone: card.phone,
-              email: card.email,
-              photo: card.avatar,
-              status: "active",
-              idCardNumber: cardNumber,
-              probationEndDate: addMonths(joinDate, values.probationMonths || 3),
-              probationCompleted: false,
-              employeeFile,
-              salary: {
-                baseSalary: values.offeredSalary,
-                shift: defaultShiftForRole(values.role),
-                experienceYears: card.experienceYears,
-                yearsAtSdlc: 0,
-                lines: [
-                  {
-                    id: `sal-hold-${Date.now()}`,
-                    label: "Initial salary security hold",
-                    amount: -Math.min(5000, Math.round(values.offeredSalary * 0.05)),
-                    kind: "deduction",
-                    active: true,
-                    notes: "Gradual hold over 3–5 months · refunded on clearance",
-                  },
-                ],
-              },
-            };
-            staff.unshift(member);
-            const idCard = await issueStaffIdCard(member.id);
-            setIssuedCard(idCard);
-            toast.success(
-              values.hireInviteToken
-                ? `Hired — ID ${cardNumber}. Candidate can still use apply link if pending.`
-                : `Hired — staff ID card ${cardNumber} · employee file started`
-            );
-            return;
-          }
-
-          toast.success("Offer saved — pending candidate response");
+        candidateName={pending?.kind === "offer" ? pending.card.applicantName : null}
+        onCancel={close}
+        onExtend={async (terms) => {
+          if (pending?.kind !== "offer") return null;
+          const token = await onExtendOffer(pending.card, terms);
+          if (token !== null) moveLocally(pending.card.id, "OFFER_EXTENDED");
+          return token;
         }}
       />
 
-      <IdCardPreviewModal
-        open={!!issuedCard}
-        card={issuedCard}
-        onClose={() => setIssuedCard(null)}
-        title="Staff ID Card generated"
-        subtitle="Employee saved to the staff directory. Print for campus use."
-      />
+      <ModalPortal
+        open={pending?.kind === "confirm"}
+        onClose={confirmSaving ? () => undefined : () => setPending(null)}
+        maxWidth="max-w-md"
+      >
+        {pending?.kind === "confirm" && (
+          <>
+            <div className="flex shrink-0 items-start justify-between border-b border-[#F1F3F5] px-6 py-5">
+              <div>
+                <h2 className="font-heading text-lg font-bold text-heading">
+                  {pending.to === "HIRED" ? "Mark as hired?" : "Reject candidate?"}
+                </h2>
+                <p className="mt-1 text-sm text-muted">
+                  {pending.card.applicantName}: {stageLabel(pending.card.stage)} → {stageLabel(pending.to)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPending(null)}
+                disabled={confirmSaving}
+                className="rounded-full p-2 text-muted hover:bg-bg"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-3 px-6 py-5 text-sm">
+              {pending.to === "HIRED" && (
+                <p className="text-muted">
+                  Normally a candidate becomes staff automatically once every onboarding document is
+                  verified. Only mark as hired by hand if documents were checked outside the system.
+                </p>
+              )}
+              <div>
+                <Label htmlFor="stageNotes">Notes (optional)</Label>
+                <Textarea
+                  id="stageNotes"
+                  className="mt-1"
+                  rows={3}
+                  value={confirmNotes}
+                  onChange={(e) => setConfirmNotes(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex shrink-0 justify-end gap-3 border-t border-[#F1F3F5] bg-bg/40 px-6 py-4">
+              <Button type="button" variant="outline" onClick={() => setPending(null)} disabled={confirmSaving}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant={pending.to === "REJECTED" ? "destructive" : "default"}
+                disabled={confirmSaving}
+                onClick={async () => {
+                  setConfirmSaving(true);
+                  try {
+                    moveLocally(pending.card.id, pending.to);
+                    await onMoveStage(pending.card, pending.to, confirmNotes.trim() || undefined);
+                  } finally {
+                    setConfirmSaving(false);
+                    setPending(null);
+                  }
+                }}
+              >
+                {confirmSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                {pending.to === "HIRED" ? "Mark hired" : "Reject"}
+              </Button>
+            </div>
+          </>
+        )}
+      </ModalPortal>
     </>
   );
 }

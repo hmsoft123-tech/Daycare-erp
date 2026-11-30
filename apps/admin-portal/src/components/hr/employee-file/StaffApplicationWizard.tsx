@@ -63,6 +63,8 @@ type Props = {
   schoolName?: string;
   prefill?: Prefill;
   initialFile?: EmployeeFileEntry[];
+  /** Branch choices (`id` is the value sent on). Defaults to the demo branch list. */
+  branchOptions?: { id: string; name: string }[];
   onPublicComplete?: (payload: {
     name: string;
     employeeFile: EmployeeFileEntry[];
@@ -153,9 +155,11 @@ export function StaffApplicationWizard({
   schoolName = "Dr. Sofia’s Daycare",
   prefill,
   initialFile,
+  branchOptions,
   onPublicComplete,
   onAdminComplete,
 }: Props) {
+  const branchList = branchOptions?.length ? branchOptions : branches;
   const isPublic = mode === "public";
   const slots = useMemo(
     () => (isPublic ? slotsForPublicHire() : slotsForAdminHire()),
@@ -167,7 +171,7 @@ export function StaffApplicationWizard({
   const [cnic, setCnic] = useState("");
   const [role, setRole] = useState<StaffRole>(prefill?.role ?? "teacher");
   const [designation, setDesignation] = useState(roleToDesignation(prefill?.role ?? "teacher"));
-  const [branchId, setBranchId] = useState(prefill?.branchId ?? branches[0]?.id ?? "");
+  const [branchId, setBranchId] = useState(prefill?.branchId ?? branchList[0]?.id ?? "");
   const [fatherHusbandName, setFatherHusbandName] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [maritalStatus, setMaritalStatus] = useState<JobApplicationForm["maritalStatus"]>("");
@@ -477,7 +481,7 @@ export function StaffApplicationWizard({
               <Select value={branchId} onValueChange={setBranchId}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {branches.map((b) => (
+                  {branchList.map((b) => (
                     <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
                   ))}
                 </SelectContent>

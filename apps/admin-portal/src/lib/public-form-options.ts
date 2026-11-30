@@ -89,3 +89,42 @@ export function usePublicFormOptions(publicKey: string | null, branchValue: stri
     loading,
   };
 }
+
+/** An open vacancy from `GET /public/widget/{key}/careers/jobs`. */
+export type PublicJobOpening = {
+  id: number;
+  jobTitle: string;
+  branchCode?: string | null;
+  department?: string | null;
+  shiftType?: string | null;
+  openPositions?: number | null;
+  jobDescription?: string | null;
+  status?: string | null;
+};
+
+/** Open vacancies for the careers form; empty without a widget key or when none are open. */
+export function usePublicCareerJobs(publicKey: string | null): PublicJobOpening[] {
+  const key = publicKey && KEY_PATTERN.test(publicKey) ? publicKey : null;
+  const [jobs, setJobs] = useState<PublicJobOpening[]>([]);
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    publicApi
+      .get<PublicJobOpening[]>(`/widget/${key}/careers/jobs`)
+      .then((list) => {
+        if (!cancelled) setJobs((list ?? []).filter((j) => j.jobTitle && (!j.status || /open|active|approved/i.test(j.status))));
+      })
+      .catch(() => {
+        if (!cancelled) setJobs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+  return jobs;
+}
+
+/** The widget key from a shareable link, if it looks valid. */
+export function validWidgetKey(publicKey: string | null): string | null {
+  return publicKey && KEY_PATTERN.test(publicKey) ? publicKey : null;
+}

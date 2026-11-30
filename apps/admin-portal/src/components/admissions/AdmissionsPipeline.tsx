@@ -2,20 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  DndContext,
-  DragOverlay,
-  closestCorners,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { KanbanCard } from "./KanbanCard";
-import { KanbanColumn, STAGES } from "./KanbanBoard";
+import { PipelineBoard } from "./PipelineBoard";
 import { ScheduleMeetingModal, type ScheduleMeetingValues } from "./ScheduleMeetingModal";
 import { ProposeFeesModal } from "./ProposeFeesModal";
 import { MarkPaidModal } from "./MarkPaidModal";
@@ -39,8 +28,7 @@ import { queryKeys } from "@/lib/query-client";
 import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
 import { useInBranchView } from "@/lib/hooks/use-branches";
 import { useTenantStore } from "@/lib/tenant-store";
-import type { AdmissionStage } from "@/types";
-import { cn } from "@/lib/utils";
+import type { AdmissionCard, AdmissionStage } from "@/types";
 import { useAccess } from "@/components/security/Can";
 import type { Capability } from "@/lib/rbac";
 
@@ -93,12 +81,9 @@ export function AdmissionsPipeline() {
     [data, inquiriesQuery.data, inBranch]
   );
 
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingMove | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<StageNotice | null>(null);
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 
   /** Runs one write, then reloads the board so it shows what the backend stored. */
   const run = async <T,>(call: () => Promise<T>, success: (result: T) => string) => {
@@ -116,21 +101,8 @@ export function AdmissionsPipeline() {
     }
   };
 
-  const handleDragStart = (event: DragStartEvent) => {
-    setActiveId(event.active.id as string);
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-    setActiveId(null);
-    if (!over) return;
-
-    const to = over.id as AdmissionStage;
-    if (!STAGES.some((s) => s.id === to)) return;
-
-    const card = items.find((i) => i.id === active.id);
-    if (!card || card.stage === to) return;
-
+  // PipelineBoard only passes next-step moves (no skipping, no going back).
+  const handleMove = (card: AdmissionCard, to: AdmissionStage) => {
     switch (to) {
       case "meeting_test_scheduled":
         if (!allowed("admissions.update", "schedule tours or meetings")) return;
@@ -212,8 +184,6 @@ export function AdmissionsPipeline() {
     if (ok) setPending(null);
   };
 
-  const activeCard = activeId ? items.find((i) => i.id === activeId) : null;
-
   if (isPending) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted">
@@ -238,47 +208,7 @@ export function AdmissionsPipeline() {
 
   return (
     <>
-      <div className="sticky top-[72px] z-20 -mx-4 mb-4 border-b border-[#F1F3F5] bg-bg/95 px-4 py-3 backdrop-blur-md md:-mx-8 md:px-8">
-        <p className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-          {readOnly ? "Pipeline stages · view only for your role" : "Pipeline stages · drag cards to advance"}
-          {(isFetching || saving) && <Loader2 className="h-3 w-3 animate-spin" />}
-        </p>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {STAGES.map((s, i) => (
-            <div
-              key={s.id}
-              className={cn(
-                "flex shrink-0 items-center gap-2 rounded-xl border border-t-[3px] bg-surface px-3 py-2 shadow-sm",
-                s.color
-              )}
-            >
-              <span className="text-xs font-bold text-muted">{i + 1}</span>
-              <span className="text-xs font-semibold text-heading">{s.label}</span>
-              <span className="rounded-full bg-bg px-2 py-0.5 text-[10px] font-bold text-muted">
-                {items.filter((c) => c.stage === s.id).length}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCorners}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-      >
-        <div className="flex gap-4 overflow-x-auto pb-4">
-          {STAGES.map((stage) => (
-            <KanbanColumn
-              key={stage.id}
-              stage={stage}
-              cards={items.filter((c) => c.stage === stage.id)}
-            />
-          ))}
-        </div>
-        <DragOverlay>{activeCard ? <KanbanCard card={activeCard} /> : null}</DragOverlay>
-      </DndContext>
+      <PipelineBoard items={items} onMove={handleMove} readOnly={readOnly} busy={isFetching || saving} />
 
       <ScheduleMeetingModal
         open={pending?.kind === "schedule"}
