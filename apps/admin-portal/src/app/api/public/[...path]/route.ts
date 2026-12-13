@@ -6,7 +6,7 @@ import { createPublicProxy } from "@kinder-pilot/api-client/server";
  */
 const handler = createPublicProxy({
   allow: [
-    /^forms\/(general-inquiry|online-registration|employment-application|corporate-partnership|franchise-application|feedback|tour-appointment)$/,
+    /^forms\/(general-inquiry|online-registration|employment-application|teacher-application|corporate-partnership|franchise-application|feedback|tour-appointment)$/,
     /^enrollment\/validate-token\/[A-Za-z0-9_-]{8,128}$/,
     /^enrollment\/[A-Za-z0-9_-]{8,128}\/(submit|documents)$/,
     // Website widget lookups for the public inquiry form (branches, programs per branch)

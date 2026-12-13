@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { publicApi } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
 import { COMPANY_ID } from "@/lib/enrollment-api";
-import { employmentApplicationBody } from "@/lib/staff-inquiries-api";
+import { submitJobApplication } from "@/lib/staff-inquiries-api";
 
 const inquirySchema = z
   .object({
@@ -165,30 +165,16 @@ function InquiryFormInner({ variant = "card", schoolName = "Kinder Pilot" }: Inq
 
   const onSubmit = handleSubmit(async (data) => {
     // A branch is required only when the school's list could be loaded.
-    if (showChildFields && live && !data.branchId) {
+    if ((showChildFields || showEmploymentFields) && live && !data.branchId) {
       setError("branchId", { message: "Select a branch" });
       return;
     }
     const parentName = `${data.guardianFirstName} ${data.guardianLastName}`.trim();
     try {
-      if (data.inquiryType === "employment" && widgetKey) {
-        // Careers endpoint: the application lands on the HR recruitment board.
-        await publicApi.post(`/widget/${widgetKey}/careers/inquiries`, {
-          applicantName: parentName,
-          email: data.email,
-          phone: data.phone,
-          branchCode: data.branchId || undefined,
-          positionApplied: data.positionInterest ?? "",
-          highestQualification: data.qualification || undefined,
-          yearsOfExperience: data.experienceYears != null && !Number.isNaN(data.experienceYears) ? Math.round(data.experienceYears) : undefined,
-          notes: [data.resumeNote, data.message].filter(Boolean).join(" · ") || undefined,
-          website: typeof window !== "undefined" ? window.location.origin : undefined,
-        });
-      } else if (data.inquiryType === "employment") {
-        // No widget key on the link: the older public form, which files an admissions inquiry.
-        await publicApi.post(
-          "/forms/employment-application",
-          employmentApplicationBody({
+      if (data.inquiryType === "employment") {
+        await submitJobApplication(
+          publicApi,
+          {
             name: parentName,
             email: data.email,
             phone: data.phone,
@@ -198,7 +184,8 @@ function InquiryFormInner({ variant = "card", schoolName = "Kinder Pilot" }: Inq
             qualification: data.qualification,
             tag: "online",
             notes: [data.resumeNote, data.message].filter(Boolean).join(" · "),
-          })
+          },
+          widgetKey
         );
       } else {
         // The API requires a message; build one from the form's extra answers when left blank.

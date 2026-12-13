@@ -114,7 +114,9 @@ export function StaffInquiryDetail({ id }: { id: string }) {
   const tenantId = useTenantStore((s) => s.tenantId) ?? "";
   const { branches } = useBranches();
   const access = useAccess();
-  const canManage = access("hr.recruitment");
+  const canManage = access("hr.recruitmentWrite");
+  const canOffer = access("hr.offer");
+  const canVerify = access("hr.staffEdit");
   const [interviewOpen, setInterviewOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
 
@@ -209,10 +211,12 @@ export function StaffInquiryDetail({ id }: { id: string }) {
               <CalendarClock className="h-4 w-4" />
               Schedule interview
             </Button>
-            <Button type="button" onClick={() => setOfferOpen(true)}>
-              <Link2 className="h-4 w-4" />
-              {token ? "Onboarding link" : "Extend offer"}
-            </Button>
+            {canOffer && (
+              <Button type="button" onClick={() => setOfferOpen(true)}>
+                <Link2 className="h-4 w-4" />
+                {token ? "Onboarding link" : "Extend offer"}
+              </Button>
+            )}
           </>
         )}
       </PageHeader>
@@ -334,7 +338,7 @@ export function StaffInquiryDetail({ id }: { id: string }) {
                         <DocumentRow
                           key={doc.id}
                           doc={doc}
-                          canVerify={canManage}
+                          canVerify={canVerify}
                           onVerify={(status, reason) => verify(doc, status, reason)}
                         />
                       ))}

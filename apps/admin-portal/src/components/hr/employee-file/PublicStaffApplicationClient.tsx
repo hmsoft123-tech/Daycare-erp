@@ -6,8 +6,8 @@ import type { HireInvite } from "@/lib/hire-invite-store";
 import { publicApi } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
 import {
-  employmentApplicationBody,
   roleLabel,
+  submitJobApplication,
   summarizeJobApplication,
 } from "@/lib/staff-inquiries-api";
 
@@ -49,9 +49,9 @@ export function PublicStaffApplicationClient({
           if (!invite.inquiryId) {
             const role = invite.prefill.role ?? "teacher";
             try {
-              await publicApi.post(
-                "/forms/employment-application",
-                employmentApplicationBody({
+              await submitJobApplication(
+                publicApi,
+                {
                   name,
                   email: jobApplication.email || invite.email,
                   phone: jobApplication.mobilePhone || invite.prefill.phone || "",
@@ -60,7 +60,7 @@ export function PublicStaffApplicationClient({
                   ...summarizeJobApplication(jobApplication),
                   tag: "online",
                   notes: "Submitted via secure apply link",
-                })
+                }
               );
             } catch (e) {
               throw new Error(apiErrorMessage(e, "Could not submit your application. Please try again."));

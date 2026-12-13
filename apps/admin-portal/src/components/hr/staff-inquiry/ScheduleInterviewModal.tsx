@@ -35,7 +35,7 @@ type Props = {
   onConfirm: (body: ScheduleInterviewBody) => Promise<void>;
 };
 
-export function ScheduleInterviewModal({ open, candidateName, defaultType = "IN_PERSON", onCancel, onConfirm }: Props) {
+export function ScheduleInterviewModal({ open, candidateName, defaultType = "SCREENING", onCancel, onConfirm }: Props) {
   const [interviewType, setInterviewType] = useState<InterviewType>(defaultType);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("11:00");

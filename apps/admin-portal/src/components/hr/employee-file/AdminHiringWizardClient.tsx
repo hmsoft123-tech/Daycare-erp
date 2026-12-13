@@ -164,7 +164,6 @@ export function AdminHiringWizardClient() {
                 offeredSalary: values.offeredSalary,
                 joiningDate: values.joiningDate || undefined,
                 probationPeriodMonths: values.probationMonths,
-                offerNotes: values.employmentType ? `Employment: ${values.employmentType.replace("_", " ")}` : undefined,
               })
             ).onboardingToken;
           } catch (e) {

@@ -35,7 +35,8 @@ export function StaffInquiryPageClient() {
   const { branches } = useBranches();
   const inView = useInBranchView(branchId);
   const access = useAccess();
-  const canManage = access("hr.recruitment");
+  const canManage = access("hr.recruitmentWrite");
+  const canOffer = access("hr.offer");
   const [addOpen, setAddOpen] = useState(false);
 
   const queryKey = useMemo(() => ["hr-recruitment", tenantId, branchId] as const, [tenantId, branchId]);
@@ -56,8 +57,8 @@ export function StaffInquiryPageClient() {
     [queryClient, tenantId]
   );
 
-  const guard = (action: string): boolean => {
-    if (canManage) return true;
+  const guard = (action: string, allowed = canManage): boolean => {
+    if (allowed) return true;
     toast.error(`Your role cannot ${action}`);
     reload(); // undo the optimistic move
     return false;
@@ -99,7 +100,7 @@ export function StaffInquiryPageClient() {
   };
 
   const onExtendOffer = async (card: HrKanbanCard, terms: OfferTerms): Promise<string | null> => {
-    if (!guard("extend offers")) return null;
+    if (!guard("extend offers", canOffer)) return null;
     try {
       const res = await api.post<HrJobInquiry>(`/hr/recruitment/inquiries/${card.id}/offer`, terms);
       if (!res.onboardingToken) {

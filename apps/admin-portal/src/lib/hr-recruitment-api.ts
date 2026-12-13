@@ -226,11 +226,16 @@ export function kanbanCards(board: HrKanbanBoard | undefined): HrKanbanCard[] {
   return cards;
 }
 
-export type InterviewType = "PHONE_SCREEN" | "IN_PERSON" | "PANEL" | "CLASSROOM_DEMO";
+/**
+ * Backend `InterviewType` values. `CLASSROOM_DEMO` is the one the backend checks to move
+ * a candidate to Demo / Assessment, so it is sent instead of `PEDAGOGICAL_DEMO`.
+ */
+export type InterviewType = "SCREENING" | "TECHNICAL" | "MANAGEMENT" | "PANEL" | "CLASSROOM_DEMO";
 
 export const INTERVIEW_TYPES: { id: InterviewType; label: string }[] = [
-  { id: "IN_PERSON", label: "In-person interview" },
-  { id: "PHONE_SCREEN", label: "Phone screen" },
+  { id: "SCREENING", label: "Screening call" },
+  { id: "TECHNICAL", label: "Subject / skills interview" },
+  { id: "MANAGEMENT", label: "Management interview" },
   { id: "PANEL", label: "Panel interview" },
   { id: "CLASSROOM_DEMO", label: "Classroom demo lesson" },
 ];
@@ -259,7 +264,7 @@ export const ONBOARDING_DOCUMENTS: { type: string; label: string; required: bool
   { type: "CNIC_FRONT", label: "CNIC — front", required: true },
   { type: "CNIC_BACK", label: "CNIC — back", required: true },
   { type: "DEGREE_TRANSCRIPT", label: "Degree / transcript", required: true },
-  { type: "POLICE_VERIFICATION", label: "Police verification certificate", required: true },
+  { type: "POLICE_CLEARANCE", label: "Police verification certificate", required: true },
   { type: "MEDICAL_FITNESS", label: "Medical fitness certificate", required: true },
 ];
 

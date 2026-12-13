@@ -1,4 +1,5 @@
 import type { EducationRow, JobApplicationForm, StaffInquiryTag, StaffRole } from "@/types";
+import type { ApiClient } from "@kinder-pilot/api-client";
 import { COMPANY_ID } from "@/lib/enrollment-api";
 
 /**
@@ -106,4 +107,48 @@ export function summarizeJobApplication(app: JobApplicationForm): {
     }
   }
   return { qualification, experienceYears: any ? years : undefined };
+}
+
+type JobApplicationValues = Parameters<typeof employmentApplicationBody>[0];
+
+/**
+ * Sends a website job application to the HR recruitment board: the careers widget when
+ * the link carries the school's key, otherwise `POST /public/forms/teacher-application`.
+ * If the HR service fails (5xx), it is filed through the older admissions form instead, so
+ * the applicant is not lost.
+ */
+export async function submitJobApplication(
+  publicApi: ApiClient,
+  values: JobApplicationValues,
+  widgetKey?: string | null
+): Promise<void> {
+  const common = {
+    applicantName: values.name,
+    email: values.email,
+    phone: values.phone,
+    positionApplied: values.position,
+    highestQualification: values.qualification?.trim() || undefined,
+    notes: values.notes?.trim() || undefined,
+  };
+  const years =
+    values.experienceYears != null && Number.isFinite(values.experienceYears) ? Math.round(values.experienceYears) : undefined;
+  try {
+    if (widgetKey) {
+      // Never send `website`: it is the backend's spam trap, and a filled one is dropped silently.
+      await publicApi.post(`/widget/${widgetKey}/careers/inquiries`, {
+        ...common,
+        branchCode: values.branchId || undefined,
+        yearsOfExperience: years,
+      });
+    } else {
+      await publicApi.post("/forms/teacher-application", {
+        ...common,
+        branchId: values.branchId || undefined,
+        yearsOfExperience: years != null ? `${years} years` : undefined,
+      });
+    }
+  } catch (e) {
+    if (((e as { status?: number }).status ?? 0) < 500) throw e;
+    await publicApi.post("/forms/employment-application", employmentApplicationBody(values));
+  }
 }

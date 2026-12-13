@@ -51,6 +51,8 @@ export const Authorities = {
   // In the backend's login example (2026-10-27) — not yet in the spec's role lists
   SubscriptionManage: "SUBSCRIPTION_MANAGE",
   ChallanGenerate: "CHALLAN_GENERATE",
+  HrRead: "HR_READ",
+  HrWrite: "HR_WRITE",
 } as const;
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -75,6 +77,8 @@ const A = Authorities;
 
 /** Platform / company owners — every API list includes them. */
 const TOP = [R.SuperAdmin, R.PlatformAdmin, R.CompanyAdmin] as const;
+/** Roles the backend accepts on HR operations, governance and documents. */
+const HR_OPS = [R.CompanyAdmin, R.BranchAdmin, R.Hr] as const;
 /** Everyone who works inside the ERP (parents use the parent portal). */
 const ALL_STAFF = [
   ...TOP,
@@ -221,25 +225,30 @@ export const CAPABILITIES = {
   "staff.accounts": { roles: [...TOP, R.Admin, R.BranchAdmin], source: "provisional" },
 
   // ── Modules without an API yet (provisional) ────────────────────────
-  // ── HR (API modules 7.x) ────────────────────────────────────────────
-  /** HR screens in general; narrowed per module as each one is integrated */
+  // ── HR (roles from the backend's HR API doc, 2026-12-13) ────────────
+  // `/hr/recruitment` and `/hr/staff` accept ADMIN; `/hr/operations`, `/hr/governance`
+  // and `/hr/documents` do not (HR_OPS below), so ADMIN gets 403 there.
   "hr.manage": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
-  /** Recruitment kanban, interviews, offers, document verification (doc: COMPANY_ADMIN, BRANCH_ADMIN, HR; ADMIN is the tenant owner) */
-  "hr.recruitment": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "api" },
-  /** Staff profiles, leave, shifts, qualifications, training, references, requisitions (`/hr/staff`, `/hr/operations/**`) — the spec names no roles */
-  "hr.staff": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
-  /** Approving vacancy requisitions — kept to company level until the backend says otherwise */
-  "hr.requisitionApprove": { roles: [...TOP, R.Admin], source: "provisional" },
-  /** Generate salary sheets, record advance loans, send records to review (`/hr/governance/payroll/**`) */
-  "hr.payroll": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr, R.FinanceAdmin, R.Accountant], source: "provisional" },
-  /** Lock and disburse payroll — finance / company level only */
-  "hr.payrollLock": { roles: [...TOP, R.Admin, R.FinanceAdmin], source: "provisional" },
-  /** Executive HR dashboard (doc 7.10: COMPANY_ADMIN, BRANCH_ADMIN, HR; ADMIN is the tenant owner) */
-  "hr.analytics": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "api" },
-  /** Incidents, disciplinary actions, grievances, resignations & clearance (`/hr/governance/**`) — no roles in the spec */
-  "hr.governance": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
-  /** Do-not-rehire registry (doc 7.9: COMPANY_ADMIN only; ADMIN is the tenant owner) */
-  "hr.blacklist": { roles: [...TOP, R.Admin], source: "api" },
+  "hr.recruitment": { roles: [R.Admin, R.Staff, R.SuperAdmin, R.CompanyAdmin, R.BranchAdmin], authority: A.HrRead, source: "api" },
+  "hr.recruitmentWrite": { roles: [R.Admin, R.Staff, R.SuperAdmin, R.CompanyAdmin, R.BranchAdmin], authority: A.HrWrite, source: "api" },
+  /** Extending an offer (creates the onboarding link) */
+  "hr.offer": { roles: [R.Admin, R.SuperAdmin, R.CompanyAdmin, R.BranchAdmin], authority: A.HrWrite, source: "api" },
+  /** Reading staff profiles */
+  "hr.staff": { roles: [R.Admin, R.Staff, R.SuperAdmin, R.CompanyAdmin, R.BranchAdmin], authority: A.HrRead, source: "api" },
+  /** Editing a profile and verifying compliance documents */
+  "hr.staffEdit": { roles: [R.Admin, R.SuperAdmin, R.CompanyAdmin, R.BranchAdmin], authority: A.HrWrite, source: "api" },
+  /** Leave, overtime, shifts, qualifications, training, references, therapists, requisitions, PDFs */
+  "hr.operations": { roles: HR_OPS, source: "api" },
+  "hr.requisitionApprove": { roles: [R.CompanyAdmin], source: "api" },
+  "hr.payroll": { roles: HR_OPS, source: "api" },
+  "hr.payrollLock": { roles: HR_OPS, source: "api" },
+  "hr.analytics": { roles: HR_OPS, source: "api" },
+  /** Reading and resolving incidents / grievances, disciplinary actions, exits and clearance */
+  "hr.governance": { roles: HR_OPS, source: "api" },
+  /** Logging an incident — teachers may report but not read the list */
+  "hr.incidentLog": { roles: [...HR_OPS, R.Teacher], source: "api" },
+  "hr.blacklistView": { roles: [R.CompanyAdmin, R.Hr], source: "api" },
+  "hr.blacklist": { roles: [R.CompanyAdmin], source: "api" },
   "classroom.view": {
     roles: [...TOP, R.Admin, R.Staff, R.Teacher, R.TempSubstituteTeacher, R.BranchAdmin],
     source: "provisional",
@@ -311,15 +320,15 @@ const ROUTE_RULES: [prefix: string, capability: Capability][] = [
   ["/billing", "finance.view"],
   ["/finance", "finance.view"],
   ["/hr/training", "erp.access"],
-  ["/hr/leave", "erp.access"],
+  ["/hr/leave", "hr.operations"],
   ["/hr/users", "staff.accounts"],
   ["/hr/inquiries", "hr.recruitment"],
-  ["/hr/hire", "hr.recruitment"],
+  ["/hr/hire", "hr.offer"],
   ["/hr/staff", "hr.staff"],
-  ["/hr/requisitions", "hr.staff"],
+  ["/hr/requisitions", "hr.operations"],
   ["/hr/payroll", "hr.payroll"],
   ["/hr/dashboard", "hr.analytics"],
-  ["/hr/incidents", "hr.governance"],
+  ["/hr/incidents", "hr.incidentLog"],
   ["/hr", "hr.manage"],
   ["/parents", "family.manage"],
   ["/communications", "family.manage"],

@@ -65,7 +65,9 @@ export function ApiStaffProfile({ id }: { id: string }) {
   const tenantId = useTenantStore((s) => s.tenantId) ?? "";
   const { branches } = useBranches();
   const access = useAccess();
-  const canManage = access("hr.staff");
+  const canEdit = access("hr.staffEdit");
+  /** Leave, shifts, training, conduct, exit and PDFs — a narrower role list than the profile itself */
+  const canManage = access("hr.operations");
   const save = useHrRecord();
   const [editOpen, setEditOpen] = useState(false);
   const [biometric, setBiometric] = useState("");
@@ -81,13 +83,13 @@ export function ApiStaffProfile({ id }: { id: string }) {
   const base = `/hr/operations/staff/${staffId}`;
   // Shifts cannot be filtered by staff on the API, so this person's rows are picked out here.
   const mine = {
-    leave: useHrList("leave", hrUrl("/hr/operations/leaves", { staffMemberId: staffId })).entries,
-    overtime: useHrList("overtime", hrUrl("/hr/operations/overtime", { staffMemberId: staffId })).entries,
-    shift: useHrList("shift", hrUrl("/hr/operations/shifts", { branchId: m?.branchId }), { staffId, enabled: !!m }).entries,
-    qualification: useHrList("qualification", `${base}/qualifications`).entries,
-    training: useHrList("training", `${base}/training`).entries,
-    reference: useHrList("reference", `${base}/reference-checks`).entries,
-    policy: useHrList("policy", `${base}/policy-acknowledgements`).entries,
+    leave: useHrList("leave", hrUrl("/hr/operations/leaves", { staffMemberId: staffId }), { enabled: canManage }).entries,
+    overtime: useHrList("overtime", hrUrl("/hr/operations/overtime", { staffMemberId: staffId }), { enabled: canManage }).entries,
+    shift: useHrList("shift", hrUrl("/hr/operations/shifts", { branchId: m?.branchId }), { staffId, enabled: !!m && canManage }).entries,
+    qualification: useHrList("qualification", `${base}/qualifications`, { enabled: canManage }).entries,
+    training: useHrList("training", `${base}/training`, { enabled: canManage }).entries,
+    reference: useHrList("reference", `${base}/reference-checks`, { enabled: canManage }).entries,
+    policy: useHrList("policy", `${base}/policy-acknowledgements`, { enabled: canManage }).entries,
   };
 
   const reload = () => {
@@ -184,9 +186,9 @@ export function ApiStaffProfile({ id }: { id: string }) {
               <Field label="Email" value={m.email} />
               <Field label="Biometric ID" value={m.biometricUserId} />
             </dl>
-            <StaffDocumentsBar m={m} />
+            {canManage && <StaffDocumentsBar m={m} />}
             <div className="flex flex-wrap gap-2">
-              {canManage && (
+              {canEdit && (
                 <Button type="button" onClick={() => setEditOpen(true)}>
                   <Pencil className="h-4 w-4" />
                   Edit employment details
@@ -206,13 +208,17 @@ export function ApiStaffProfile({ id }: { id: string }) {
         <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="documents">Documents{missingDocs.length ? ` (${missingDocs.length} missing)` : ""}</TabsTrigger>
-          <TabsTrigger value="leave">Leave &amp; overtime</TabsTrigger>
-          <TabsTrigger value="shifts">Shifts</TabsTrigger>
-          <TabsTrigger value="qualifications">Qualifications &amp; training</TabsTrigger>
-          <TabsTrigger value="references">References &amp; policies</TabsTrigger>
-          <TabsTrigger value="therapy">Therapy</TabsTrigger>
-          <TabsTrigger value="conduct">Conduct</TabsTrigger>
-          <TabsTrigger value="exit">Exit</TabsTrigger>
+          {canManage && (
+            <>
+              <TabsTrigger value="leave">Leave &amp; overtime</TabsTrigger>
+              <TabsTrigger value="shifts">Shifts</TabsTrigger>
+              <TabsTrigger value="qualifications">Qualifications &amp; training</TabsTrigger>
+              <TabsTrigger value="references">References &amp; policies</TabsTrigger>
+              <TabsTrigger value="therapy">Therapy</TabsTrigger>
+              <TabsTrigger value="conduct">Conduct</TabsTrigger>
+              <TabsTrigger value="exit">Exit</TabsTrigger>
+            </>
+          )}
         </TabsList>
 
         <TabsContent value="therapy" className="mt-4">
@@ -267,7 +273,7 @@ export function ApiStaffProfile({ id }: { id: string }) {
             ) : (
               <ul className="space-y-2">
                 {docs.map((d) => (
-                  <ComplianceDocumentRow key={d.id} doc={d} canVerify={canManage} onVerify={(s, r) => verify(d.id, s, r)} />
+                  <ComplianceDocumentRow key={d.id} doc={d} canVerify={canEdit} onVerify={(s, r) => verify(d.id, s, r)} />
                 ))}
               </ul>
             )}

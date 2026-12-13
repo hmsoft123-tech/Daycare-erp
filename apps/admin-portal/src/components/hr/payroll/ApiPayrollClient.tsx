@@ -71,7 +71,7 @@ export function ApiPayrollClient() {
   const now = new Date();
   const [month, setMonth] = useState(String(now.getMonth() + 1));
   const [year, setYear] = useState(String(now.getFullYear()));
-  const [branchId, setBranchId] = useState(selectedBranch || "ALL");
+  const [branchId, setBranchId] = useState(selectedBranch || (branches.length === 1 ? branches[0].code : "ALL"));
   const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState<Set<number>>(new Set());
 
@@ -130,6 +130,15 @@ export function ApiPayrollClient() {
     return c;
   }, [rows]);
 
+  /** The API refuses (409) to regenerate a month once any record is locked or disbursed. */
+  const sheetClosed = counts.LOCKED + counts.DISBURSED > 0;
+  const generateBlocked =
+    branchId === "ALL"
+      ? "Choose one branch to generate its salary sheet."
+      : sheetClosed
+        ? "This month has locked or disbursed records, so its sheet can no longer be regenerated."
+        : null;
+
   const allowed = (to: PayrollStatus) => (to === "LOCKED" || to === "DISBURSED" ? canLock : canRun);
 
   const generate = async () => {
@@ -137,7 +146,7 @@ export function ApiPayrollClient() {
     setGenerating(true);
     try {
       const res = await api.post<ApiPayrollRecord[]>("/hr/governance/payroll/generate", {
-        branchId: branchId === "ALL" ? undefined : branchId,
+        branchId,
         month: Number(month),
         year: Number(year),
       });
@@ -213,12 +222,13 @@ export function ApiPayrollClient() {
               </Select>
             </div>
             {canRun && (
-              <Button type="button" onClick={() => void generate()} disabled={generating}>
+              <Button type="button" onClick={() => void generate()} disabled={generating || !!generateBlocked || sheet.isPending}>
                 {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
                 Generate salary sheet
               </Button>
             )}
           </div>
+          {canRun && generateBlocked && <p className="text-xs font-semibold text-[#B76E00]">{generateBlocked}</p>}
           <p className="text-xs text-muted">
             Generating pulls each active staff member&apos;s salary and deducts this month&apos;s advance-loan instalment.
             Approved overtime and advance-loan instalments are included. Once locked, a record&apos;s pay and deductions cannot change.

@@ -67,7 +67,14 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
         offeredSalary: Number(salary),
         joiningDate,
         probationPeriodMonths: probation ? Number(probation) : undefined,
-        offerNotes: notes.trim() || undefined,
+        // The API stores only the salary and notes, so the other terms go in the notes too.
+        offerNotes: [
+          `Joining ${joiningDate}`,
+          probation && `Probation ${probation} months`,
+          notes.trim(),
+        ]
+          .filter(Boolean)
+          .join(" · "),
       });
       if (t) setToken(t);
     } finally {
@@ -119,14 +126,14 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
             </div>
             <p className="text-xs text-muted">
               Verify each document on the candidate&apos;s page. Once every required document is verified,
-              the candidate becomes an active staff member on these terms.
+              the candidate becomes an active staff member.
             </p>
           </>
         ) : (
           <>
             <p className="text-muted">
               Moves the candidate to <span className="font-semibold text-heading">Offer Extended</span> and creates a secure
-              onboarding link. The terms go on the offer letter and the staff record.
+              onboarding link. The joining date and probation are kept in the candidate&apos;s notes.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>

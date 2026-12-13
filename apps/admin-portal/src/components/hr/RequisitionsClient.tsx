@@ -33,7 +33,7 @@ export function RequisitionsClient() {
   const { branches } = useBranches();
   const inView = useInBranchView(branchId);
   const access = useAccess();
-  const canCreate = access("hr.staff");
+  const canCreate = access("hr.operations");
   const canApprove = access("hr.requisitionApprove");
   const [approving, setApproving] = useState<number | null>(null);
 

@@ -56,7 +56,7 @@ export function LeaveHub() {
   const tenantId = useTenantStore((s) => s.tenantId) ?? "";
   const branchId = useBranchFilter() ?? null;
   const access = useAccess();
-  const canManage = access("hr.staff");
+  const canManage = access("hr.operations");
   const record = useHrRecord();
   const [filter, setFilter] = useState("PENDING");
   const [otFilter, setOtFilter] = useState("PENDING");

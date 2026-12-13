@@ -184,7 +184,7 @@ export function StaffInquiryBoard({
       <ScheduleInterviewModal
         open={pending?.kind === "interview"}
         candidateName={pending?.kind === "interview" ? pending.card.applicantName : null}
-        defaultType={pending?.kind === "interview" && pending.to === "DEMO_ASSESSMENT" ? "CLASSROOM_DEMO" : "IN_PERSON"}
+        defaultType={pending?.kind === "interview" && pending.to === "DEMO_ASSESSMENT" ? "CLASSROOM_DEMO" : "SCREENING"}
         onCancel={() => setPending(null)}
         onConfirm={async (body) => {
           if (pending?.kind !== "interview") return;

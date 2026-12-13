@@ -75,7 +75,8 @@ export function StaffIncidentsClient() {
   const selected = useBranchFilter() ?? null;
   const { branches } = useBranches();
   const access = useAccess();
-  const canLog = access("hr.governance");
+  const canLog = access("hr.incidentLog");
+  const canManage = access("hr.governance");
   const record = useHrRecord();
   const [safetyOnly, setSafetyOnly] = useState(false);
   const [openOnly, setOpenOnly] = useState(true);
@@ -83,7 +84,7 @@ export function StaffIncidentsClient() {
   const staff = useQuery({
     queryKey: ["hr-staff-list", tenantId, null],
     queryFn: () => api.get<HrStaffDetail[]>("/hr/staff"),
-    enabled: canLog,
+    enabled: canLog && access("hr.staff"),
   });
   const staffOptions = (staff.data ?? [])
     .filter((s) => !["RESIGNED", "TERMINATED"].includes(s.status))
@@ -92,7 +93,8 @@ export function StaffIncidentsClient() {
 
   const incidents = useHrList(
     "incident",
-    hrUrl("/hr/governance/incidents", { branchId: selected, isChildSafetyViolation: safetyOnly ? true : undefined })
+    hrUrl("/hr/governance/incidents", { branchId: selected, isChildSafetyViolation: safetyOnly ? true : undefined }),
+    { enabled: canManage }
   );
   const shown = incidents.entries.filter((e) => !openOnly || isOpen(e.record.status));
 
@@ -105,7 +107,7 @@ export function StaffIncidentsClient() {
             <OpsForm
               submitLabel="Log incident"
               fields={[
-                { name: "incidentType", label: "Type", type: "select", options: INCIDENT_TYPES, required: true, defaultValue: "CLASSROOM_SUPERVISION_LAPSE" },
+                { name: "incidentType", label: "Type", type: "select", options: INCIDENT_TYPES, required: true, defaultValue: "CHILD_SAFETY" },
                 { name: "severity", label: "Severity", type: "select", options: SEVERITIES, required: true, defaultValue: "MEDIUM" },
                 {
                   name: "branchId",
@@ -140,7 +142,7 @@ export function StaffIncidentsClient() {
         </Card>
       )}
 
-      <Card>
+      {canManage && <Card>
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-heading text-base font-bold text-heading">Incidents</h2>
@@ -178,7 +180,7 @@ export function StaffIncidentsClient() {
                       <Badge variant={isOpen(i.status) ? "warning" : "success"} className="capitalize">
                         {(i.status ?? "open").replace(/_/g, " ").toLowerCase()}
                       </Badge>
-                      {canLog && isOpen(i.status) && <ResolveIncident id={i.id} />}
+                      {canManage && isOpen(i.status) && <ResolveIncident id={i.id} />}
                     </div>
                   </div>
                   <p className="mt-1 text-heading">{i.description}</p>
@@ -209,7 +211,7 @@ export function StaffIncidentsClient() {
             </ul>
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 }

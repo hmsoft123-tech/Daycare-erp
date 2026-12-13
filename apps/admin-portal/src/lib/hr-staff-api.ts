@@ -160,13 +160,11 @@ export function isExpired(date: string | null | undefined, today = new Date().to
 // ── Governance (modules 7.5, 7.8, 7.9) ────────────────────────────────
 
 export const INCIDENT_TYPES = [
-  { id: "CLASSROOM_SUPERVISION_LAPSE", label: "Classroom supervision lapse" },
-  { id: "CHILD_INJURY", label: "Child injury" },
-  { id: "SAFEGUARDING_CONCERN", label: "Safeguarding concern" },
-  { id: "MISCONDUCT", label: "Staff misconduct" },
-  { id: "TARDINESS", label: "Tardiness / absence" },
-  { id: "WORKPLACE_ACCIDENT", label: "Workplace accident" },
-  { id: "OTHER", label: "Other" },
+  { id: "CHILD_SAFETY", label: "Child safety / supervision" },
+  { id: "INJURY_ACCIDENT", label: "Injury or accident" },
+  { id: "STAFF_MISCONDUCT", label: "Staff misconduct" },
+  { id: "POLICY_BREACH", label: "Policy breach" },
+  { id: "ATTENDANCE_BREACH", label: "Tardiness / absence" },
 ];
 
 export const SEVERITIES = [
@@ -178,18 +176,18 @@ export const SEVERITIES = [
 
 export const DISCIPLINARY_ACTIONS = [
   { id: "VERBAL_WARNING", label: "Verbal warning" },
-  { id: "WARNING", label: "Written warning" },
+  { id: "WRITTEN_WARNING", label: "Written warning" },
   { id: "FINAL_WARNING", label: "Final warning" },
   { id: "SUSPENSION", label: "Suspension" },
   { id: "TERMINATION", label: "Termination" },
 ];
 
 export const THERAPY_SPECIALTIES = [
-  { id: "SPEECH", label: "Speech & language" },
-  { id: "OCCUPATIONAL", label: "Occupational therapy" },
-  { id: "BEHAVIORAL", label: "Behavioural (ABA)" },
-  { id: "PHYSIO", label: "Physiotherapy" },
-  { id: "PSYCHOLOGY", label: "Child psychology" },
+  { id: "SPEECH_THERAPY", label: "Speech & language" },
+  { id: "OCCUPATIONAL_THERAPY", label: "Occupational therapy" },
+  { id: "ABA_BEHAVIORAL", label: "Behavioural (ABA)" },
+  { id: "PHYSIOTHERAPY", label: "Physiotherapy" },
+  { id: "CLINICAL_PSYCHOLOGY", label: "Clinical psychology" },
 ];
 
 export function optionLabel(options: { id: string; label: string }[], id: string | null | undefined): string {

@@ -159,7 +159,7 @@ export function ConductPanel({ m }: { m: HrStaffDetail }) {
           <OpsForm
             submitLabel="Issue action"
             fields={[
-              { name: "actionType", label: "Action", type: "select", options: DISCIPLINARY_ACTIONS, required: true, defaultValue: "WARNING" },
+              { name: "actionType", label: "Action", type: "select", options: DISCIPLINARY_ACTIONS, required: true, defaultValue: "WRITTEN_WARNING" },
               {
                 name: "incidentLogId",
                 label: "Related incident",
@@ -318,10 +318,11 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
   const access = useAccess();
   const canManage = access("hr.governance");
   const canBlacklist = access("hr.blacklist");
+  const canViewBlacklist = access("hr.blacklistView");
   const record = useHrRecord();
   // Exits filter by branch / status only, so this person's are picked out here.
   const exits = useHrList("exit", hrUrl("/hr/governance/exits", { branchId: m.branchId }), { staffId: m.id });
-  const blacklist = useHrList("blacklist", "/hr/governance/blacklist", { enabled: canBlacklist });
+  const blacklist = useHrList("blacklist", "/hr/governance/blacklist", { enabled: canViewBlacklist });
   const listed = blacklist.entries.filter(
     (b) => b.staffId === m.id || (!!m.cnicOrPassport && b.record.cnicOrPassport === m.cnicOrPassport)
   );
@@ -387,10 +388,10 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
         )}
       </Section>
 
-      {canBlacklist && (
+      {canViewBlacklist && (
         <Section
           title="Do-not-rehire registry"
-          hint="Blocks this person (by CNIC) from being hired again. Global entries apply across every school on the platform."
+          hint="Terminates this person and blocks them (by CNIC) from being hired again. Global entries apply across every school on the platform."
         >
           {blacklist.isPending ? (
             <Loading />
@@ -409,6 +410,8 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
                 </li>
               ))}
             </ul>
+          ) : !canBlacklist ? (
+            <p className="text-sm text-muted">Not on the registry. Only a company admin can add someone.</p>
           ) : (
             <OpsForm
               submitLabel="Add to blacklist"
@@ -417,7 +420,7 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
                 { name: "isGlobal", label: "Apply across all schools on the platform (global registry)", type: "checkbox" },
               ]}
               onSubmit={async (v) => {
-                if (!window.confirm(`Add ${m.fullName} to the do-not-rehire registry?`)) return false;
+                if (!window.confirm(`Terminate ${m.fullName} and add them to the do-not-rehire registry?`)) return false;
                 return !!(await record("/hr/governance/blacklist", {
                   staffMemberId: m.id,
                   reason: v.reason,
@@ -438,7 +441,7 @@ export function TherapyPanel({ m }: { m: HrStaffDetail }) {
   const api = useApiClient();
   const tenantId = useTenantStore((s) => s.tenantId) ?? "";
   const access = useAccess();
-  const canManage = access("hr.staff");
+  const canManage = access("hr.operations");
   const record = useHrRecord();
 
   // 404 simply means this person is not registered as a therapist yet.
@@ -485,7 +488,7 @@ export function TherapyPanel({ m }: { m: HrStaffDetail }) {
                 key={profile?.id ?? "new"}
                 submitLabel={profile ? "Update profile" : "Register as therapist"}
                 fields={[
-                  { name: "specialty", label: "Specialty", type: "select", options: THERAPY_SPECIALTIES, required: true, defaultValue: profile?.specialty ?? "SPEECH" },
+                  { name: "specialty", label: "Specialty", type: "select", options: THERAPY_SPECIALTIES, required: true, defaultValue: profile?.specialty ?? "SPEECH_THERAPY" },
                   { name: "clinicalLicenseNumber", label: "Licence number", defaultValue: profile?.clinicalLicenseNumber ?? "" },
                   { name: "licenseIssuingAuthority", label: "Issuing authority", defaultValue: profile?.licenseIssuingAuthority ?? "" },
                   { name: "licenseExpiryDate", label: "Licence expiry", type: "date", defaultValue: profile?.licenseExpiryDate ?? "" },
