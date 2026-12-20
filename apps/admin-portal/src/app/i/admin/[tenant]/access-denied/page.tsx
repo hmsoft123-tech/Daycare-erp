@@ -35,7 +35,7 @@ const AREA_LABELS: Partial<Record<Capability, string>> = {
 export default async function AccessDeniedPage() {
   const capability = (await headers()).get("x-denied-capability") as Capability | null;
   const session = await unsealSession((await cookies()).get(SESSION_COOKIE)?.value);
-  const rule: { roles: readonly string[]; authority?: string } | null = capability
+  const rule: { roles: readonly string[]; authority?: string | readonly string[] } | null = capability
     ? CAPABILITIES[capability]
     : null;
   const area = (capability && AREA_LABELS[capability]) || "this page";
@@ -56,7 +56,7 @@ export default async function AccessDeniedPage() {
       {allowed && (
         <p className="mt-3 text-xs text-muted">
           Allowed for: {allowed}
-          {rule?.authority ? ` · or permission ${rule.authority}` : ""}
+          {rule?.authority ? ` · or permission ${[rule.authority].flat().join(" or ")}` : ""}
         </p>
       )}
       {capability !== "erp.access" && (

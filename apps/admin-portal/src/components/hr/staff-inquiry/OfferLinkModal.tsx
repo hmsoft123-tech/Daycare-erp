@@ -58,7 +58,8 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
     const next: Record<string, string> = {};
     if (!salary || Number.isNaN(Number(salary)) || Number(salary) <= 0) next.salary = "Enter the monthly salary";
     if (!joiningDate) next.joiningDate = "Pick a joining date";
-    if (probation && (Number.isNaN(Number(probation)) || Number(probation) < 0)) next.probation = "Enter months";
+    if (probation && (!Number.isInteger(Number(probation)) || Number(probation) < 0 || Number(probation) > 24))
+      next.probation = "Whole months, 0 to 24";
     setErrors(next);
     if (Object.keys(next).length) return;
     setSaving(true);
@@ -67,14 +68,7 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
         offeredSalary: Number(salary),
         joiningDate,
         probationPeriodMonths: probation ? Number(probation) : undefined,
-        // The API stores only the salary and notes, so the other terms go in the notes too.
-        offerNotes: [
-          `Joining ${joiningDate}`,
-          probation && `Probation ${probation} months`,
-          notes.trim(),
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        offerNotes: notes.trim() || undefined,
       });
       if (t) setToken(t);
     } finally {
@@ -133,7 +127,7 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
           <>
             <p className="text-muted">
               Moves the candidate to <span className="font-semibold text-heading">Offer Extended</span> and creates a secure
-              onboarding link. The joining date and probation are kept in the candidate&apos;s notes.
+              onboarding link. The joining date and probation become the new staff member&apos;s start date and probation end.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -148,7 +142,7 @@ export function OfferLinkModal({ open, candidateName, existingToken, suggestedSa
               </div>
               <div>
                 <Label htmlFor="offerProbation">Probation (months)</Label>
-                <Input id="offerProbation" type="number" min={0} className="mt-1" value={probation} onChange={(e) => setProbation(e.target.value)} />
+                <Input id="offerProbation" type="number" min={0} max={24} step={1} className="mt-1" value={probation} onChange={(e) => setProbation(e.target.value)} />
                 {errors.probation && <p className="mt-1 text-xs text-danger">{errors.probation}</p>}
               </div>
             </div>

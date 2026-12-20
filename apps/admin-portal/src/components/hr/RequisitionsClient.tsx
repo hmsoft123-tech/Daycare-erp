@@ -20,6 +20,7 @@ import { formatDate } from "@/lib/utils";
 function statusVariant(status: string | null | undefined) {
   const s = (status ?? "").toUpperCase();
   if (s === "APPROVED" || s === "OPEN") return "success" as const;
+  if (s === "FILLED") return "info" as const;
   if (s === "REJECTED" || s === "CLOSED") return "secondary" as const;
   return "warning" as const;
 }
@@ -35,6 +36,7 @@ export function RequisitionsClient() {
   const access = useAccess();
   const canCreate = access("hr.operations");
   const canApprove = access("hr.requisitionApprove");
+  const canClose = access("hr.people");
   const [approving, setApproving] = useState<number | null>(null);
 
   const queryKey = ["hr-requisitions", tenantId, branchId];
@@ -71,6 +73,21 @@ export function RequisitionsClient() {
     }
   };
 
+  /** Phase 5: `POST …/{id}/close?filled=` — filled when the seats were taken, otherwise just closed. */
+  const close = async (r: RequisitionRecord, filled: boolean) => {
+    if (!window.confirm(filled ? `Mark “${r.title}” as filled?` : `Close “${r.title}” without filling it?`)) return;
+    setApproving(r.id);
+    try {
+      await api.post(`/hr/operations/requisitions/${r.id}/close?filled=${filled}`);
+      toast.success(filled ? `“${r.title}” filled` : `“${r.title}” closed`);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not close the vacancy."));
+    } finally {
+      setApproving(null);
+      reload();
+    }
+  };
+
   return (
     <div className="space-y-6">
       {canCreate && (
@@ -89,9 +106,15 @@ export function RequisitionsClient() {
                   defaultValue: branchId ?? branches[0]?.code ?? "",
                 },
                 { name: "requiredHeadcount", label: "Headcount", type: "number", min: 1, defaultValue: "1" },
+                { name: "closesOn", label: "Applications close on (optional)", type: "date" },
                 { name: "description", label: "Why it is needed / requirements", type: "textarea" },
               ]}
-              validate={(v) => (v.requiredHeadcount && Number(v.requiredHeadcount) < 1 ? { requiredHeadcount: "At least 1" } : {})}
+              validate={(v) => {
+                const errors: Record<string, string> = {};
+                if (v.requiredHeadcount && Number(v.requiredHeadcount) < 1) errors.requiredHeadcount = "At least 1";
+                if (v.closesOn && v.closesOn < new Date().toISOString().slice(0, 10)) errors.closesOn = "Pick today or a later day";
+                return errors;
+              }}
               onSubmit={async (v) => {
                 try {
                   await api.post("/hr/operations/requisitions", {
@@ -100,6 +123,7 @@ export function RequisitionsClient() {
                     title: v.title,
                     requiredHeadcount: v.requiredHeadcount ? Number(v.requiredHeadcount) : 1,
                     description: v.description || undefined,
+                    closesOn: v.closesOn || undefined,
                   });
                   toast.success("Requisition raised");
                   reload();
@@ -146,6 +170,8 @@ export function RequisitionsClient() {
                         {r.branch?.name || branchLabel(branches, r.branchId)}
                         {r.createdAt ? ` · raised ${formatDate(r.createdAt)}` : ""}
                         {r.approvedBy ? ` · approved by ${r.approvedBy}` : ""}
+                        {r.closesOn ? ` · closes ${formatDate(r.closesOn)}` : ""}
+                        {r.filledAt ? ` · filled ${formatDate(r.filledAt)}` : ""}
                       </p>
                       {r.description && <p className="mt-1 text-xs text-heading">{r.description}</p>}
                     </div>
@@ -158,6 +184,16 @@ export function RequisitionsClient() {
                           {approving === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                           Approve
                         </Button>
+                      )}
+                      {canClose && ["APPROVED", "OPEN"].includes((r.status ?? "").toUpperCase()) && (
+                        <>
+                          <Button type="button" size="sm" variant="outline" disabled={approving === r.id} onClick={() => void close(r, true)}>
+                            Filled
+                          </Button>
+                          <Button type="button" size="sm" variant="ghost" disabled={approving === r.id} onClick={() => void close(r, false)}>
+                            Close
+                          </Button>
+                        </>
                       )}
                     </div>
                   </li>

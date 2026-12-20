@@ -1,35 +1,23 @@
 import Link from "next/link";
 import {
   Baby,
-  BookOpen,
-  Calendar,
   CalendarCheck,
-  ClipboardList,
   FileText,
   FolderOpen,
   FormInput,
-  Library,
   Megaphone,
-  MonitorPlay,
-  NotebookPen,
   AlertTriangle,
 } from "lucide-react";
 import { SchoolPageHeader } from "@/components/school/SchoolPageHeader";
 
 const modules = [
-  { href: "/school/attendance", title: "Attendance", desc: "Daily / monthly history, late & absence %", icon: CalendarCheck, color: "bg-soft-green text-[#0E9F6E]" },
-  { href: "/school/homework", title: "Homework", desc: "Tonight’s tasks and due dates", icon: NotebookPen, color: "bg-brand-50 text-brand-600" },
-  { href: "/school/assignments", title: "Assignments", desc: "Projects, show & tell, graded work", icon: ClipboardList, color: "bg-soft-blue text-[#4C8BF5]" },
-  { href: "/school/progress", title: "Progress report", desc: "Term remarks and developmental areas", icon: FileText, color: "bg-soft-yellow text-[#B76E00]" },
-  { href: "/school/milestones", title: "Baby milestones", desc: "Tummy time → first steps tracker", icon: Baby, color: "bg-soft-blue text-[#4C8BF5]" },
-  { href: "/school/virtual", title: "Virtual classroom", desc: "Meet / Zoom / Teams live sessions", icon: MonitorPlay, color: "bg-brand-50 text-brand-700" },
-  { href: "/school/library", title: "Digital library", desc: "Issued books, due dates, history", icon: Library, color: "bg-soft-yellow text-[#B76E00]" },
-  { href: "/school/incidents", title: "Incidents", desc: "ABC reports shared by school", icon: AlertTriangle, color: "bg-soft-red text-danger" },
+  { href: "/school/attendance", title: "Attendance", desc: "Check-in times, absences and leave by month", icon: CalendarCheck, color: "bg-soft-green text-[#0E9F6E]" },
+  { href: "/school/progress", title: "Progress report", desc: "Reports the school has published", icon: FileText, color: "bg-soft-yellow text-[#B76E00]" },
+  { href: "/school/milestones", title: "Milestones", desc: "What your child can do", icon: Baby, color: "bg-soft-blue text-[#4C8BF5]" },
+  { href: "/school/incidents", title: "Incidents", desc: "Reports from the classroom to confirm", icon: AlertTriangle, color: "bg-soft-red text-danger" },
   { href: "/school/notices", title: "Notices", desc: "School & class announcements", icon: Megaphone, color: "bg-soft-red text-danger" },
-  { href: "/school/syllabus", title: "Syllabus", desc: "Weekly themes and learning units", icon: BookOpen, color: "bg-brand-50 text-brand-700" },
-  { href: "/school/calendar", title: "School calendar", desc: "Holidays, events, PTMs, assessments", icon: Calendar, color: "bg-soft-yellow text-[#B76E00]" },
-  { href: "/school/documents", title: "Documents", desc: "Enrollment, leaving, letters & reports", icon: FolderOpen, color: "bg-brand-50 text-brand-600" },
-  { href: "/school/forms", title: "Forms", desc: "Feedback, complaint, service, consent, aid", icon: FormInput, color: "bg-soft-green text-[#0E9F6E]" },
+  { href: "/school/documents", title: "Documents", desc: "Letters, certificates and report cards", icon: FolderOpen, color: "bg-brand-50 text-brand-600" },
+  { href: "/school/forms", title: "Forms", desc: "Policies and consents to answer", icon: FormInput, color: "bg-soft-green text-[#0E9F6E]" },
 ];
 
 export default function SchoolHubPage() {
@@ -37,7 +25,7 @@ export default function SchoolHubPage() {
     <div className="space-y-4 md:space-y-6">
       <SchoolPageHeader
         title="School"
-        subtitle="Academic record, library, virtual class, incidents, forms & documents"
+        subtitle="Attendance, progress, incidents, notices, forms and documents"
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
         {modules.map((m) => {

@@ -3,7 +3,6 @@ import {
   resolveTenantSlugFromHost,
   tenantSubdomainFromHostname,
 } from "../tenant";
-import { DEV_TENANT_ID, DEV_TENANT_NAME, devAuthBypass } from "./session";
 import { traceBackend } from "./trace";
 
 /**
@@ -89,23 +88,6 @@ function explicitSubdomain(host: string | null): string | null {
   const hostname = host?.split(":")[0]?.toLowerCase() ?? "";
   const noTenantInHost = hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".vercel.app");
   return noTenantInHost ? process.env.TENANT_SUBDOMAIN?.trim().toLowerCase() || null : null;
-}
-
-/**
- * Dev bypass only: stands in when the backend has no tenant for this host, so
- * http://schoola.localhost:3000 signs in (and mints dev tokens) as tenant
- * "schoola". Plain localhost falls back to `DEV_TENANT_ID`.
- */
-export function devFallbackTenant(host: string | null): ResolvedTenant | null {
-  if (!devAuthBypass()) return null;
-  const sub = explicitSubdomain(host);
-  return {
-    tenantId: sub ?? DEV_TENANT_ID,
-    companyName: sub ? `${sub} (dev)` : DEV_TENANT_NAME,
-    subdomain: sub ?? "",
-    status: "DEV",
-    active: true,
-  };
 }
 
 /**

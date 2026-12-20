@@ -1,14 +1,14 @@
+import { Suspense } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { CommunicationsHub } from "@/components/comms/CommunicationsHub";
+import { CommunicationsClient } from "@/components/comms/CommunicationsClient";
 
 export default function CommunicationsPage() {
   return (
     <>
-      <PageHeader
-        title="Communications"
-        subtitle="Messages · Announcements · Newsletters · PTM — Parents & Staff"
-      />
-      <CommunicationsHub />
+      <PageHeader title="Communications" subtitle="Parent messages, announcements, children's leave and notification texts" />
+      <Suspense>
+        <CommunicationsClient />
+      </Suspense>
     </>
   );
 }

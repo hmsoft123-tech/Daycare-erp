@@ -223,6 +223,7 @@ export type ApiFeeCalculation = {
   grossAmount?: number | null;
   totalDiscount?: number | null;
   netAmount?: number | null;
+  currency?: string | null;
 };
 
 /** Query keys the fee setup screens and the propose-fees dialog read — invalidate all after a change. */

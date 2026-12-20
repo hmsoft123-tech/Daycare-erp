@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Photos live in Gallery (SDLC); Activity keeps the full care timeline */
+/** Classroom photos are not offered by the school system yet; the daily care timeline is in Activity. */
 export default function PhotosRedirectPage() {
-  redirect("/gallery");
+  redirect("/activity");
 }

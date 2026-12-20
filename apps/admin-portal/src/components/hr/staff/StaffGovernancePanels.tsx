@@ -15,6 +15,8 @@ import { useHrRecord } from "@/components/hr/staff/use-hr-record";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
 import { downloadHrPdf, HR_PDF_LABEL, type HrPdfKind } from "@/lib/hr-documents";
+import { ExitInterviewForm, SettlementPanel } from "@/components/hr/people/StaffPeoplePanels";
+import { PdfButton } from "@/components/hr/people/shared";
 import {
   DISCIPLINARY_ACTIONS,
   INCIDENT_TYPES,
@@ -87,6 +89,10 @@ export function StaffDocumentsBar({ m }: { m: HrStaffDetail }) {
 
   return (
     <div className="flex flex-wrap gap-2">
+      <PdfButton path={`/hr/documents/staff/${m.id}/transfer-letter`} fileName={`${m.fullName}-transfer-letter`} label="Transfer letter" />
+      {(m.status === "RESIGNED" || m.status === "TERMINATED") && (
+        <PdfButton path={`/hr/documents/staff/${m.id}/clearance-certificate`} fileName={`${m.fullName}-clearance-certificate`} label="Clearance certificate" />
+      )}
       {kinds.map((k) => (
         <Button key={k} type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void get(k)}>
           {busy === k ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
@@ -119,6 +125,31 @@ function GrievanceResolve({ id }: { id: number }) {
         ]}
         onSubmit={async (v) => {
           const ok = await record(`/hr/governance/grievances/${id}/resolve`, v, "Grievance updated", "put");
+          if (ok) setOpen(false);
+          return !!ok;
+        }}
+      />
+    </div>
+  );
+}
+
+/** An appeal is a grievance linked to the disciplinary action (phase 5). */
+function AppealForm({ staffId, actionId }: { staffId: number; actionId: number }) {
+  const record = useHrRecord();
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <Button type="button" size="sm" variant="ghost" className="mt-1" onClick={() => setOpen(true)}>
+        Record appeal
+      </Button>
+    );
+  return (
+    <div className="mt-2 rounded-xl bg-bg p-3">
+      <OpsForm
+        submitLabel="Send appeal"
+        fields={[{ name: "grievanceText", label: "Why the action is appealed", type: "textarea", required: true }]}
+        onSubmit={async (v) => {
+          const ok = await record("/hr/governance/grievances", { staffMemberId: staffId, grievanceText: v.grievanceText, disciplinaryActionId: actionId }, "Appeal recorded");
           if (ok) setOpen(false);
           return !!ok;
         }}
@@ -209,6 +240,7 @@ export function ConductPanel({ m }: { m: HrStaffDetail }) {
                   </a>
                 )}
                 {a.appealStatus && <p className="mt-1 text-[11px] text-muted">Appeal: {a.appealStatus.toLowerCase()}</p>}
+                {canManage && !a.appealStatus && <AppealForm staffId={m.id} actionId={a.id} />}
               </li>
             ))}
           </ul>
@@ -319,6 +351,7 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
   const canManage = access("hr.governance");
   const canBlacklist = access("hr.blacklist");
   const canViewBlacklist = access("hr.blacklistView");
+  const canPay = access("hr.payroll") || access("hr.people");
   const record = useHrRecord();
   // Exits filter by branch / status only, so this person's are picked out here.
   const exits = useHrList("exit", hrUrl("/hr/governance/exits", { branchId: m.branchId }), { staffId: m.id });
@@ -361,6 +394,7 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
                 ))}
               </ul>
             )}
+            <ExitInterviewForm exitId={latest.id} notes={latest.exitInterviewNotes} />
           </div>
         ) : gone ? (
           <p className="text-sm text-muted">This staff member has already left.</p>
@@ -387,6 +421,8 @@ export function ExitPanel({ m }: { m: HrStaffDetail }) {
           <p className="text-sm text-muted">No resignation on record.</p>
         )}
       </Section>
+
+      {latest && canPay && <SettlementPanel exitId={latest.id} m={m} />}
 
       {canViewBlacklist && (
         <Section

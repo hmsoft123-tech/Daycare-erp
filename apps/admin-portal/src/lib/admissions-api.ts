@@ -431,6 +431,8 @@ export function enrollmentFormUrl(token: string): string {
 /** `FeeStructureResponse` — one core fee of a program (tuition, admission, …). */
 export type ApiFeeStructure = {
   id: number;
+  /** Currency of the amount (PKR, USD…). Never add up amounts in different currencies. */
+  currency?: string | null;
   gradeOrProgram?: string | null;
   serviceType?: string | null;
   feeName?: string | null;
@@ -441,6 +443,8 @@ export type ApiFeeStructure = {
 /** `AdditionalServiceOption` — optional add-on (Quran, transport, extended daycare…). */
 export type ApiAdditionalService = {
   id: number;
+  /** Currency of the amount (PKR, USD…). Never add up amounts in different currencies. */
+  currency?: string | null;
   feeName?: string | null;
   serviceType?: string | null;
   billingCycle?: string | null;

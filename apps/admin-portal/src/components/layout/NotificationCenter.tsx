@@ -1,43 +1,57 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, CheckCheck, Loader2, Settings2, Siren } from "lucide-react";
+import { toast } from "sonner";
+import { NotificationPreferencesModal } from "@/components/comms/NotificationPreferencesModal";
+import { useApiClient } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/admissions-api";
 import {
-  Bell,
-  Cake,
-  CalendarDays,
-  ClipboardList,
-  MessageSquare,
-  Package,
-  Receipt,
-  ShieldAlert,
-  UserCog,
-  Wrench,
-  AlertTriangle,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+  NOTIFICATION_HREF,
+  UNREAD_POLL_MS,
+  type ApiNotification,
+} from "@/lib/comms-api";
+import { useTenantStore } from "@/lib/tenant-store";
+import { cn, formatDate } from "@/lib/utils";
 
-const ALERTS = [
-  { icon: CalendarDays, label: "Upcoming events", detail: "Sports day · Fri 10:00", href: "/communications" },
-  { icon: Receipt, label: "Fee defaulters", detail: "12 families · 60+ days overdue", href: "/billing" },
-  { icon: Package, label: "Low stock alerts", detail: "3 course items below reorder", href: "/inventory/stock" },
-  { icon: UserCog, label: "Staff notifications", detail: "2 leave requests pending", href: "/hr/leave" },
-  { icon: Cake, label: "Child birthdays", detail: "Today & upcoming (4)", href: "/students" },
-  { icon: Cake, label: "Staff birthdays", detail: "This week (2)", href: "/hr/staff" },
-  { icon: ClipboardList, label: "Pending admissions", detail: "Inquiries awaiting follow-up", href: "/admissions" },
-  { icon: MessageSquare, label: "New messages", detail: "5 unread parent threads", href: "/communications" },
-  { icon: ShieldAlert, label: "Pending approvals", detail: "HO fee locks · 3", href: "/billing/fee-locks" },
-  { icon: AlertTriangle, label: "Open incidents", detail: "1 ABC follow-up", href: "/incidents" },
-  { icon: ClipboardList, label: "Pending follow-ups", detail: "Inquiry stage 2 · 4 leads", href: "/admissions" },
-  { icon: Wrench, label: "Maintenance alerts", detail: "AC service due · NN", href: "/maintenance" },
-] as const;
-
+/**
+ * The notification bell (phase 4, every user). There is no live push: the unread
+ * count is asked for when the page opens and then once a minute while the tab is visible.
+ */
 export function NotificationCenter() {
+  const api = useApiClient();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const tenantId = useTenantStore((s) => s.tenantId) ?? "";
+  const signedIn = useTenantStore((s) => s.roles.length > 0);
   const [open, setOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+
+  const countQ = useQuery({
+    queryKey: ["notifications", tenantId, "unread-count"],
+    queryFn: () => api.get<{ unread: number }>("/notifications/unread-count"),
+    enabled: signedIn,
+    refetchInterval: UNREAD_POLL_MS,
+    refetchIntervalInBackground: false,
+    retry: 0,
+  });
+  const unread = countQ.data?.unread ?? 0;
+
+  const listQ = useQuery({
+    queryKey: ["notifications", tenantId, "list"],
+    queryFn: () => api.get<ApiNotification[]>("/notifications?page=0&size=20"),
+    enabled: signedIn && open,
+  });
+  const items = listQ.data ?? [];
+
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["notifications", tenantId] });
 
   useEffect(() => {
     if (!open) return;
+    refresh();
     const onPointer = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -50,52 +64,117 @@ export function NotificationCenter() {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  const openItem = async (n: ApiNotification) => {
+    if (!n.read) {
+      try {
+        await api.post<ApiNotification>(`/notifications/${n.id}/read`);
+      } catch {
+        /* still open the target */
+      }
+      refresh();
+    }
+    const href = (n.type && NOTIFICATION_HREF[n.type]) || (n.studentId ? `/students/${n.studentId}` : null);
+    if (href) {
+      setOpen(false);
+      router.push(href);
+    }
+  };
+
+  const readAll = async () => {
+    try {
+      await api.post("/notifications/read-all");
+      refresh();
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not mark them as read."));
+    }
+  };
 
   return (
     <div className="relative" ref={ref}>
       <button
         type="button"
         className="relative rounded-full bg-surface p-2.5 text-muted shadow-card transition hover:text-heading"
-        aria-label="Notifications"
+        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         <Bell className="h-5 w-5" />
-        <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger ring-2 ring-surface" />
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 min-w-[18px] rounded-full bg-danger px-1 text-center text-[10px] font-bold leading-[18px] text-white ring-2 ring-surface">
+            {unread > 99 ? "99+" : unread}
+          </span>
+        )}
       </button>
 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_16px_40px_rgba(28,37,46,0.16)]"
+          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(100vw-2rem,24rem)] overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_16px_40px_rgba(28,37,46,0.16)]"
         >
-          <div className="border-b border-border px-4 py-3">
-            <p className="text-sm font-bold text-heading">Notifications</p>
-            <p className="text-[11px] text-muted">FE review alert categories · demo</p>
+          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <div>
+              <p className="text-sm font-bold text-heading">Notifications</p>
+              <p className="text-[11px] text-muted">{unread ? `${unread} unread` : "All read"}</p>
+            </div>
+            <div className="flex gap-1">
+              {unread > 0 && (
+                <button type="button" onClick={() => void readAll()} className="rounded-lg p-1.5 text-muted hover:bg-bg hover:text-heading" title="Mark all as read">
+                  <CheckCheck className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setPrefsOpen(true);
+                }}
+                className="rounded-lg p-1.5 text-muted hover:bg-bg hover:text-heading"
+                title="How I get notified"
+              >
+                <Settings2 className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <ul className="max-h-[min(70vh,24rem)] overflow-y-auto py-1">
-            {ALERTS.map((a) => (
-              <li key={a.label}>
-                <Link
-                  href={a.href}
-                  role="menuitem"
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    "flex items-start gap-3 px-4 py-2.5 text-sm transition hover:bg-bg"
-                  )}
-                >
-                  <a.icon className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-heading">{a.label}</span>
-                    <span className="block text-xs text-muted">{a.detail}</span>
-                  </span>
-                </Link>
+          <ul className="max-h-[min(70vh,26rem)] overflow-y-auto py-1">
+            {listQ.isPending ? (
+              <li className="flex items-center gap-2 px-4 py-6 text-sm text-muted">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading…
               </li>
-            ))}
+            ) : listQ.isError ? (
+              <li className="px-4 py-6 text-sm text-danger">{apiErrorMessage(listQ.error, "Could not load notifications.")}</li>
+            ) : items.length === 0 ? (
+              <li className="px-4 py-6 text-center text-sm text-muted">No notifications yet.</li>
+            ) : (
+              items.map((n) => (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void openItem(n)}
+                    className={cn("flex w-full items-start gap-3 px-4 py-2.5 text-left text-sm transition hover:bg-bg", !n.read && "bg-brand-50/50")}
+                  >
+                    {n.type === "EMERGENCY" ? (
+                      <Siren className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+                    ) : (
+                      <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-brand-500")} />
+                    )}
+                    <span className="min-w-0">
+                      <span className={cn("block text-heading", !n.read && "font-semibold")}>{n.title || "Notification"}</span>
+                      {n.body && <span className="line-clamp-2 block text-xs text-muted">{n.body}</span>}
+                      {n.createdAt && <span className="block text-[11px] text-muted">{formatDate(n.createdAt, "dd MMM, HH:mm")}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))
+            )}
           </ul>
         </div>
       )}
+
+      <NotificationPreferencesModal open={prefsOpen} onClose={() => setPrefsOpen(false)} />
     </div>
   );
 }

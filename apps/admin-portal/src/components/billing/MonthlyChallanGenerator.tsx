@@ -33,7 +33,10 @@ type ApiChallanRun = {
   challansGenerated?: number | null;
   challansSkipped?: number | null;
   studentsProcessed?: number | null;
+  /** Empty when the run billed more than one currency: use `billedByCurrency`. */
   totalAmountBilled?: number | null;
+  /** Net billed per currency, e.g. `{ PKR: 42000, USD: 300 }`. */
+  billedByCurrency?: Record<string, number> | null;
   totalCreditApplied?: number | null;
   details?:
     | {
@@ -43,6 +46,7 @@ type ApiChallanRun = {
         grossAmount?: number | null;
         creditApplied?: number | null;
         netAmount?: number | null;
+        currency?: string | null;
         status?: string | null;
         message?: string | null;
       }[]
@@ -60,6 +64,7 @@ function statusBadge(status: string | null | undefined, net: number | null | und
     return <Badge variant="success">Covered by credit</Badge>;
   }
   if (s === "PAID") return <Badge variant="success">Paid</Badge>;
+  if (s === "PARTIALLY_PAID") return <Badge variant="warning">Partly paid</Badge>;
   if (s === "UNPAID" || s === "GENERATED" || s === "PENDING") return <Badge variant="warning">Unpaid</Badge>;
   if (s.includes("SKIP")) return <Badge variant="secondary">Skipped</Badge>;
   if (s.includes("ERROR") || s.includes("FAIL")) return <Badge variant="danger">Failed</Badge>;
@@ -124,6 +129,14 @@ export function MonthlyChallanGenerator() {
   };
 
   const details = result?.details ?? [];
+  const money = (n: number | null | undefined, currency?: string | null) =>
+    n != null ? formatCurrency(n, currency || undefined) : "—";
+  /** Amounts in different currencies are never added up: one line per currency. */
+  const billed = (() => {
+    const byCurrency = Object.entries(result?.billedByCurrency ?? {});
+    if (byCurrency.length) return byCurrency.map(([c, n]) => formatCurrency(n, c)).join(" · ");
+    return result?.totalAmountBilled != null ? formatCurrency(result.totalAmountBilled) : "—";
+  })();
 
   return (
     <div className="space-y-6">
@@ -184,7 +197,8 @@ export function MonthlyChallanGenerator() {
               What the server does
             </p>
             <ul className="list-disc space-y-1 pl-4">
-              <li>One challan per student, covering their <strong>active monthly subscriptions: tuition and add-on services</strong>.</li>
+              <li>One challan per student, covering their <strong>active subscriptions: tuition and add-on services</strong>. Weekly, quarterly, yearly and hourly fees are billed when they fall due.</li>
+              <li>Open extra charges (late fees, late pickup, custom charges) are added to the challan.</li>
               <li>Paused or cancelled services are not billed.</li>
               <li>With credit deduction on, available credit is subtracted and recorded in the student&apos;s ledger.</li>
               <li>Students who already have a challan for the month are skipped, so running it twice is safe.</li>
@@ -207,7 +221,7 @@ export function MonthlyChallanGenerator() {
                 ["Students processed", String(result.studentsProcessed ?? 0)],
                 ["Generated", String(result.challansGenerated ?? 0)],
                 ["Skipped", String(result.challansSkipped ?? 0)],
-                ["Total billed (net)", formatCurrency(result.totalAmountBilled ?? 0)],
+                ["Total billed (net)", billed],
                 ["Credit applied", formatCurrency(result.totalCreditApplied ?? 0)],
               ].map(([label, value]) => (
                 <div key={label} className="rounded-xl bg-bg p-3">
@@ -218,7 +232,7 @@ export function MonthlyChallanGenerator() {
             </dl>
             {details.length === 0 ? (
               <p className="py-4 text-center text-sm text-muted">
-                No students had active monthly subscriptions to bill for this month.
+                No students had fees due for this month.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -247,11 +261,11 @@ export function MonthlyChallanGenerator() {
                           )}
                         </td>
                         <td className="py-2 pr-4 font-mono text-xs">{d.challanNumber || "—"}</td>
-                        <td className="py-2 pr-4 text-right">{d.grossAmount != null ? formatCurrency(d.grossAmount) : "—"}</td>
+                        <td className="py-2 pr-4 text-right">{money(d.grossAmount, d.currency)}</td>
                         <td className="py-2 pr-4 text-right text-emerald-700">
-                          {(d.creditApplied ?? 0) > 0 ? `−${formatCurrency(d.creditApplied ?? 0)}` : "—"}
+                          {(d.creditApplied ?? 0) > 0 ? `−${money(d.creditApplied, d.currency)}` : "—"}
                         </td>
-                        <td className="py-2 pr-4 text-right font-semibold text-heading">{d.netAmount != null ? formatCurrency(d.netAmount) : "—"}</td>
+                        <td className="py-2 pr-4 text-right font-semibold text-heading">{money(d.netAmount, d.currency)}</td>
                         <td className="py-2 pr-4">{statusBadge(d.status, d.netAmount)}</td>
                         <td className="py-2 text-xs text-muted">{d.message || ""}</td>
                       </tr>

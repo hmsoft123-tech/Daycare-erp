@@ -6,13 +6,6 @@ import { useTenantStore } from "@/lib/tenant-store";
 
 function redirectToLogin() {
   if (typeof window === "undefined") return;
-  // Dev bypass has no backend JWT, so BFF calls 401 — stay on the page instead of looping via /login.
-  if (
-    process.env.NODE_ENV !== "production" &&
-    process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true"
-  ) {
-    return;
-  }
   useTenantStore.getState().clearUserSession();
   const next = window.location.pathname + window.location.search;
   window.location.assign(`/login?next=${encodeURIComponent(next)}`);

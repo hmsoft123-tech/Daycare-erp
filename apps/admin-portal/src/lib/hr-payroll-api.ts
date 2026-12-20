@@ -36,6 +36,11 @@ export type ApiPayrollRecord = {
   branchId?: string | null;
   payrollMonth: number;
   payrollYear: number;
+  /** Phase 5: currency, working / paid days and the employer's extra cost */
+  currency?: string | null;
+  workingDays?: number | null;
+  paidDays?: number | null;
+  employerCost?: number | null;
   baseSalary?: number | null;
   overtimeHours?: number | null;
   overtimeAmount?: number | null;
@@ -91,7 +96,8 @@ export type HrAnalyticsSummary = {
   absenteeismRate?: number;
   expiredCertificationsCount?: number;
   pendingDocVerificationsCount?: number;
-  totalMonthlyPayrollCost?: number;
+  /** Empty when branches pay in different currencies: use `GET /hr/reports/payroll-cost`. */
+  totalMonthlyPayrollCost?: number | null;
   totalIncidentsOpen?: number;
   childSafetyAlertsCount?: number;
 };
@@ -104,3 +110,14 @@ export function periodKey(year: number, month: number): string {
 export function periodLabel(year: number, month: number): string {
   return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
+
+/** `Payroll.CostRow` from `GET /hr/reports/payroll-cost?branchId=&year=`. */
+export type PayrollCostRow = {
+  branchId?: string | null;
+  designation?: string | null;
+  currency?: string | null;
+  month?: number | null;
+  people?: number | null;
+  gross?: number | null;
+  employerCost?: number | null;
+};

@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { devFallbackTenant, resolveTenant } from "@kinder-pilot/api-client/server";
+import { resolveTenant } from "@kinder-pilot/api-client/server";
 import { resolveHireInvite } from "@/lib/hire-invite-server";
 import { PublicStaffApplicationClient } from "@/components/hr/employee-file/PublicStaffApplicationClient";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ export default async function PublicApplyPage({ params }: Props) {
     );
   }
 
-  const tenant = (await resolveTenant(host)) ?? devFallbackTenant(host);
+  const tenant = await resolveTenant(host);
   return (
     <PublicStaffApplicationClient
       invite={result.invite}

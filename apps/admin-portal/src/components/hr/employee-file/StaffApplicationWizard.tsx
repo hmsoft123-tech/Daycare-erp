@@ -311,7 +311,7 @@ export function StaffApplicationWizard({
       if (!isPublic) {
         if (!joiningDate) next.joiningDate = "Joining date required";
         const months = Number(probationMonths);
-        if (Number.isNaN(months) || months < 0) next.probationMonths = "Valid probation months required";
+        if (!Number.isInteger(months) || months < 0 || months > 24) next.probationMonths = "Whole months, 0 to 24";
       }
       if (!policiesAccepted) next.policies = "Accept declaration to continue";
       if (signature.length < 20) next.signature = "Applicant signature required";
@@ -408,7 +408,7 @@ export function StaffApplicationWizard({
         joiningDate,
         employmentType,
         offeredSalary: offeredSalary ? Number(offeredSalary) : undefined,
-        probationMonths: Number(probationMonths) || 3,
+        probationMonths: probationMonths.trim() === "" ? 3 : Number(probationMonths),
       },
       employeeFile: withDocs,
       signature,
@@ -817,7 +817,7 @@ export function StaffApplicationWizard({
                   <Input type="number" value={offeredSalary} onChange={(e) => setOfferedSalary(e.target.value)} />
                 </Field>
                 <Field label="Probation (months)" error={errors.probationMonths}>
-                  <Input type="number" min={0} value={probationMonths} onChange={(e) => setProbationMonths(e.target.value)} />
+                  <Input type="number" min={0} max={24} step={1} value={probationMonths} onChange={(e) => setProbationMonths(e.target.value)} />
                 </Field>
                 <Field label="Employment type">
                   <Select

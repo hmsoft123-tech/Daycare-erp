@@ -11,6 +11,18 @@
 export const ACCESS_COOKIE = "kp_at";
 export const SESSION_COOKIE = "kp_sess";
 
+/** The pair of cookies one app signs in with. */
+export type CookieNames = { access: string; session: string };
+
+/** Staff portal (the defaults above). */
+export const STAFF_COOKIES: CookieNames = { access: ACCESS_COOKIE, session: SESSION_COOKIE };
+
+/**
+ * Family app. Its own names, so a parent signing in does not replace a staff session in
+ * the same browser: on localhost the two apps differ only by port, and cookies ignore ports.
+ */
+export const PARENT_COOKIES: CookieNames = { access: "kpp_at", session: "kpp_sess" };
+
 /** A branch from the login response (`BranchDto`). */
 export type SessionBranch = {
   id: string;
@@ -35,47 +47,6 @@ export type SessionUser = {
   /** Expiry, epoch seconds — mirrors the JWT */
   exp: number;
 };
-
-/**
- * Local dev only: the real tenant-resolve and login APIs are still called, but a
- * failure (no users are registered on the backend yet) does not block sign-in.
- * Never active in a production build.
- */
-export function devAuthBypass(): boolean {
-  return (
-    process.env.NODE_ENV !== "production" &&
-    process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true"
-  );
-}
-
-export const DEV_TENANT_ID = "dev-tenant";
-export const DEV_TENANT_NAME = "Kinder Pilot (dev)";
-/** Stands in for the backend JWT; the backend rejects it, so BFF calls return 401. */
-export const DEV_ACCESS_TOKEN = "dev-bypass";
-
-function envList(value: string | undefined, fallback: string[]): string[] {
-  const list = (value ?? "")
-    .split(",")
-    .map((v) => v.trim().toUpperCase())
-    .filter(Boolean);
-  return list.length ? list : fallback;
-}
-
-/** Placeholder user for `devAuthBypass()` when the backend login does not succeed. */
-export function devSession(tenantId: string = DEV_TENANT_ID): SessionUser {
-  return {
-    userId: "dev",
-    username: "dev",
-    email: "",
-    fullName: "Dev User",
-    tenantId,
-    branchId: null,
-    // Pick the role to test with DEV_ROLES / DEV_PERMISSIONS (comma-separated) in .env.local.
-    roles: envList(process.env.DEV_ROLES, ["COMPANY_ADMIN"]),
-    permissions: envList(process.env.DEV_PERMISSIONS, []),
-    exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
-  };
-}
 
 const DEV_SECRET ="kp-dev-only-session-secret-change-me-0123456789";
 

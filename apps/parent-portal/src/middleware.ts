@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveTenantSlugFromHost } from "@kinder-pilot/api-client/tenant";
+import { PARENT_COOKIES, unsealSession } from "@kinder-pilot/api-client/session";
+import { isParentRoles } from "@/lib/parent-roles";
 
 const STATIC_EXT =
   /\.(ico|png|jpg|jpeg|svg|gif|webp|css|js|map|txt|woff|woff2|ttf|eot)$/i;
@@ -19,10 +21,10 @@ function isPublic(pathname: string): boolean {
 /**
  * Parent portal edge routing:
  * 1. Resolve tenant from host
- * 2. Auth gate via kp_parent_session cookie
+ * 2. Auth gate: the signed session cookie of a parent account (set by /api/auth/login)
  * 3. Rewrite into /i/parents/[tenant]/...
  */
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isStaticOrApi(pathname)) {
     return NextResponse.next();
@@ -45,8 +47,8 @@ export function middleware(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("x-tenant-slug", tenant);
 
-  const session = request.cookies.get("kp_parent_session")?.value;
-  const authed = session === "1";
+  const session = await unsealSession(request.cookies.get(PARENT_COOKIES.session)?.value);
+  const authed = !!session && !!request.cookies.get(PARENT_COOKIES.access)?.value && isParentRoles(session.roles);
 
   // Unauthenticated users → /login (visible URL)
   if (!authed && !isPublic(pathname)) {

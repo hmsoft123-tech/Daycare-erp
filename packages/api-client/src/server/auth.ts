@@ -2,22 +2,18 @@ import { NextResponse } from "next/server";
 import {
   backendFetch,
   clientIp,
-  devFallbackTenant,
   rateLimit,
   readJson,
   resolveTenant,
 } from "./backend";
 import { getCookie, jsonError, rejectCrossSite } from "./guard";
 import {
-  ACCESS_COOKIE,
-  DEV_ACCESS_TOKEN,
-  SESSION_COOKIE,
+  STAFF_COOKIES,
   cookieOptions,
-  devAuthBypass,
-  devSession,
   jwtExpiry,
   sealSession,
   unsealSession,
+  type CookieNames,
   type SessionBranch,
   type SessionUser,
 } from "./session";
@@ -114,41 +110,16 @@ function expirySeconds(data: LoginResponse): number {
   return Math.min(exp ?? now + MAX_SESSION_SECONDS, now + MAX_SESSION_SECONDS);
 }
 
-/**
- * Dev bypass only: asks the backend's dev token tool (`POST /auth/token`) for a JWT
- * so BFF calls return real data before any account exists. Falls back to a
- * placeholder the backend rejects.
- */
-export async function mintDevToken(session: SessionUser): Promise<string> {
-  try {
-    const res = await backendFetch("/api/v1/auth/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: session.username,
-        tenantId: session.tenantId,
-        roles: session.roles,
-        permissions: session.permissions,
-      }),
-    });
-    const data = res.ok ? await readJson<LoginResponse>(res) : null;
-    if (data?.token) return data.token;
-  } catch {
-    /* fall through */
-  }
-  return DEV_ACCESS_TOKEN;
-}
-
-export function clearSessionCookies(res: NextResponse) {
-  res.cookies.set(ACCESS_COOKIE, "", cookieOptions(0));
-  res.cookies.set(SESSION_COOKIE, "", cookieOptions(0));
+export function clearSessionCookies(res: NextResponse, names: CookieNames = STAFF_COOKIES) {
+  res.cookies.set(names.access, "", cookieOptions(0));
+  res.cookies.set(names.session, "", cookieOptions(0));
   return res;
 }
 
 /* ------------------------------------------------------------------ */
 
 /** POST { usernameOrEmail, password } — tenant comes from the Host, never the body. */
-export async function loginHandler(request: Request) {
+async function login(request: Request, names: CookieNames) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
 
@@ -165,21 +136,9 @@ export async function loginHandler(request: Request) {
     rateLimit(`login:user:${usernameOrEmail.toLowerCase()}`, 5, FIFTEEN_MIN);
   if (wait) return tooMany(wait);
 
-  // Dev bypass: the real calls below still run; only their failure is forgiven.
-  const devLogin = async (tenantId?: string) => {
-    const session = { ...devSession(tenantId), username: usernameOrEmail, fullName: usernameOrEmail };
-    return sessionResponse(session, await mintDevToken(session));
-  };
-  const bypass = devAuthBypass();
-
   const host = request.headers.get("host");
   const tenant = await resolveTenant(host);
-  if (!tenant) {
-    const fallback = devFallbackTenant(host);
-    return fallback
-      ? devLogin(fallback.tenantId)
-      : jsonError(404, "This school address is not recognised.");
-  }
+  if (!tenant) return jsonError(404, "This school address is not recognised.");
 
   let res: Response;
   try {
@@ -189,18 +148,15 @@ export async function loginHandler(request: Request) {
       body: JSON.stringify({ tenantId: tenant.tenantId, usernameOrEmail, password }),
     });
   } catch {
-    if (bypass) return devLogin(tenant.tenantId);
     return jsonError(502, "Login service is unavailable. Please try again shortly.");
   }
 
   if (res.status >= 500) {
-    if (bypass) return devLogin(tenant.tenantId);
     return jsonError(502, "Login service is unavailable. Please try again shortly.");
   }
   const data = res.ok ? await readJson<LoginResponse>(res) : null;
   // Same message for unknown user / wrong password / locked — no account enumeration.
   if (!data?.token || (data.tenantId && data.tenantId !== tenant.tenantId)) {
-    if (bypass) return devLogin(tenant.tenantId);
     return jsonError(401, "Invalid username or password.");
   }
   if (data.tokenType && data.tokenType.toLowerCase() !== "bearer") {
@@ -223,34 +179,35 @@ export async function loginHandler(request: Request) {
     exp,
   };
 
-  return sessionResponse(session, data.token);
+  return sessionResponse(session, data.token, names);
 }
 
-async function sessionResponse(session: SessionUser, token: string) {
+async function sessionResponse(session: SessionUser, token: string, names: CookieNames) {
   const maxAge = session.exp - Math.floor(Date.now() / 1000);
   const response = NextResponse.json(
     { user: toPublicUser(session) },
     { headers: { "Cache-Control": "no-store" } }
   );
-  response.cookies.set(ACCESS_COOKIE, token, cookieOptions(maxAge));
-  response.cookies.set(SESSION_COOKIE, await sealSession(session), cookieOptions(maxAge));
+  response.cookies.set(names.access, token, cookieOptions(maxAge));
+  response.cookies.set(names.session, await sealSession(session), cookieOptions(maxAge));
   return response;
 }
 
 /** POST — clears the session cookies. */
-export async function logoutHandler(request: Request) {
+async function logout(request: Request, names: CookieNames) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
   return clearSessionCookies(
-    NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } })
+    NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } }),
+    names
   );
 }
 
 /** GET — current user from the signed session cookie. */
-export async function sessionHandler(request: Request) {
-  const session = await unsealSession(getCookie(request, SESSION_COOKIE));
-  if (!session || !getCookie(request, ACCESS_COOKIE)) {
-    return clearSessionCookies(jsonError(401, "Not signed in"));
+async function currentSession(request: Request, names: CookieNames) {
+  const session = await unsealSession(getCookie(request, names.session));
+  if (!session || !getCookie(request, names.access)) {
+    return clearSessionCookies(jsonError(401, "Not signed in"), names);
   }
   return NextResponse.json(
     { user: toPublicUser(session) },
@@ -329,13 +286,13 @@ export async function resetPasswordHandler(request: Request) {
 }
 
 /** POST { oldPassword, newPassword } — signed-in users; forces a fresh login afterwards. */
-export async function changePasswordHandler(request: Request) {
+async function changePassword(request: Request, names: CookieNames) {
   const blocked = rejectCrossSite(request);
   if (blocked) return blocked;
 
-  const token = getCookie(request, ACCESS_COOKIE);
-  const session = await unsealSession(getCookie(request, SESSION_COOKIE));
-  if (!token || !session) return clearSessionCookies(jsonError(401, "Not signed in"));
+  const token = getCookie(request, names.access);
+  const session = await unsealSession(getCookie(request, names.session));
+  if (!token || !session) return clearSessionCookies(jsonError(401, "Not signed in"), names);
 
   const input = await body(request);
   const oldPassword = typeof input.oldPassword === "string" ? input.oldPassword : "";
@@ -354,12 +311,38 @@ export async function changePasswordHandler(request: Request) {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ oldPassword, newPassword }),
     });
-    if (res.status === 401) return clearSessionCookies(jsonError(401, "Session expired"));
+    if (res.status === 401) return clearSessionCookies(jsonError(401, "Session expired"), names);
     if (!res.ok) return jsonError(400, "Current password is incorrect.");
   } catch {
     return jsonError(502, "Service unavailable. Please try again shortly.");
   }
   return clearSessionCookies(
-    NextResponse.json({ message: "Password changed. Please sign in again." })
+    NextResponse.json({ message: "Password changed. Please sign in again." }),
+    names
   );
 }
+
+/**
+ * Sign-in, session, sign-out and change-password handlers for one app's cookie names.
+ * Use the cookies' own names per app (see `PARENT_COOKIES`) so two apps on one host do
+ * not overwrite each other's sign-in.
+ */
+export function createAuthHandlers(names: CookieNames) {
+  return {
+    login: (request: Request) => login(request, names),
+    logout: (request: Request) => logout(request, names),
+    session: (request: Request) => currentSession(request, names),
+    changePassword: (request: Request) => changePassword(request, names),
+  };
+}
+
+const staffAuth = createAuthHandlers(STAFF_COOKIES);
+
+/** POST { usernameOrEmail, password } — staff portal cookies. */
+export const loginHandler = staffAuth.login;
+/** POST — clears the staff portal's session cookies. */
+export const logoutHandler = staffAuth.logout;
+/** GET — current staff user from the signed session cookie. */
+export const sessionHandler = staffAuth.session;
+/** POST { oldPassword, newPassword } — staff portal. */
+export const changePasswordHandler = staffAuth.changePassword;

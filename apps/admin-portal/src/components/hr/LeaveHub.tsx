@@ -18,7 +18,8 @@ import { OpsForm } from "@/components/hr/staff/OpsForm";
 import { useHrRecord } from "@/components/hr/staff/use-hr-record";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
-import { LEAVE_TYPES, type HrStaffDetail } from "@/lib/hr-staff-api";
+import type { HrStaffDetail } from "@/lib/hr-staff-api";
+import { useLeaveTypes } from "@/lib/hooks/use-leave-types";
 import { hrUrl, useHrList } from "@/lib/hr-lists";
 import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
 import { useTenantStore } from "@/lib/tenant-store";
@@ -27,6 +28,7 @@ const FILTERS = [
   { id: "PENDING", label: "Pending" },
   { id: "APPROVED", label: "Approved" },
   { id: "REJECTED", label: "Rejected" },
+  { id: "CANCELLED", label: "Cancelled" },
   { id: "ALL", label: "All" },
 ];
 
@@ -61,6 +63,7 @@ export function LeaveHub() {
   const [filter, setFilter] = useState("PENDING");
   const [otFilter, setOtFilter] = useState("PENDING");
   const [staffId, setStaffId] = useState("");
+  const leaveTypes = useLeaveTypes(branchId);
 
   const staff = useQuery({
     queryKey: ["hr-staff-list", tenantId, null],
@@ -105,10 +108,11 @@ export function LeaveHub() {
               {staff.isError && <p className="mt-1 text-xs text-danger">{apiErrorMessage(staff.error, "Could not load staff.")}</p>}
             </div>
             <OpsForm
+              key={leaveTypes.options.map((o) => o.id).join()}
               submitLabel="Submit leave request"
               disabled={!staffId}
               fields={[
-                { name: "leaveType", label: "Leave type", type: "select", options: LEAVE_TYPES, required: true, defaultValue: "CASUAL" },
+                { name: "leaveType", label: "Leave type", type: "select", options: leaveTypes.options, required: true, defaultValue: leaveTypes.options[0]?.id ?? "" },
                 { name: "reason", label: "Reason" },
                 { name: "startDate", label: "From", type: "date", required: true },
                 { name: "endDate", label: "To", type: "date", required: true },

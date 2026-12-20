@@ -8,13 +8,10 @@ import {
   Baby,
   MessageSquare,
   CreditCard,
-  CalendarDays,
   FileText,
-  Images,
   LifeBuoy,
   UsersRound,
   Settings,
-  Bell,
   LogOut,
   MoreHorizontal,
   School,
@@ -26,6 +23,7 @@ import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { OnboardingPrompts } from "@/components/OnboardingPrompts";
 import { OrientationGate } from "@/components/OrientationGate";
 import { useParentAuth } from "@/lib/auth-store";
+import { NotificationBell } from "@/components/api/NotificationBell";
 
 const primaryTabs = [
   { href: "/home", label: "Home", icon: Home },
@@ -35,11 +33,9 @@ const primaryTabs = [
 ] as const;
 
 const moreLinks = [
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/documents", label: "Documents", icon: FileText },
-  { href: "/gallery", label: "Gallery", icon: Images },
   { href: "/requests", label: "Requests", icon: LifeBuoy },
-  { href: "/family", label: "Family", icon: UsersRound },
+  { href: "/family", label: "Family and pickup", icon: UsersRound },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/school", label: "School records", icon: School },
   { href: "/activity", label: "Activity", icon: Sparkles },
@@ -53,16 +49,21 @@ type AppShellProps = {
 export function AppShell({ children, schoolName }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { session, logout } = useParentAuth();
+  const { session, logout, refresh } = useParentAuth();
   const [desktopMore, setDesktopMore] = useState(false);
   const [mobileMore, setMobileMore] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     router.replace("/login");
     router.refresh();
   };
+
+  // The name in the header comes from the signed session; this also notices an ended session.
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   const isActive = (href: string) => {
     if (href === "/home") return /\/home\/?$/.test(pathname);
@@ -188,14 +189,7 @@ export function AppShell({ children, schoolName }: AppShellProps) {
 
           <div className="ml-auto flex shrink-0 items-center">
             <ThemeToggle />
-            <Link
-              href="/messages"
-              className="relative rounded-full p-2 text-muted hover:bg-bg"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" />
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-surface" />
-            </Link>
+            <NotificationBell />
             <Link
               href="/settings"
               className="hidden rounded-full p-2 text-muted hover:bg-bg sm:inline-flex"
@@ -205,7 +199,7 @@ export function AppShell({ children, schoolName }: AppShellProps) {
             </Link>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="rounded-full p-2 text-muted hover:bg-bg"
               aria-label="Sign out"
               title="Sign out"

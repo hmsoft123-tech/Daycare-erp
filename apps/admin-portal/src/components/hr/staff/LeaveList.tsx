@@ -17,6 +17,7 @@ function statusVariant(status: string | null | undefined) {
   const s = (status ?? "").toUpperCase();
   if (s === "APPROVED") return "success" as const;
   if (s === "REJECTED") return "danger" as const;
+  if (s === "CANCELLED") return "secondary" as const;
   return "warning" as const;
 }
 

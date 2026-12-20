@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { devFallbackTenant, resolveTenant } from "@kinder-pilot/api-client/server";
+import { resolveTenant } from "@kinder-pilot/api-client/server";
 import { LoginForm } from "@/components/auth/LoginForm";
 
 export const metadata: Metadata = {
@@ -25,7 +25,7 @@ export default async function LoginPage({
     searchParams,
   ]);
 
-  const schoolName = (tenant ?? devFallbackTenant(host))?.companyName ?? null;
+  const schoolName = tenant?.companyName ?? null;
 
   return <LoginForm schoolName={schoolName} next={next} resetToken={token} />;
 }

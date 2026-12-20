@@ -53,6 +53,17 @@ export const Authorities = {
   ChallanGenerate: "CHALLAN_GENERATE",
   HrRead: "HR_READ",
   HrWrite: "HR_WRITE",
+  // New in the phase 1–5 backend round (2026-12-19)
+  StudentCare: "STUDENT_CARE",
+  SettingsManage: "SETTINGS_MANAGE",
+  AdjustmentApprove: "ADJUSTMENT_APPROVE",
+  ExpenseManage: "EXPENSE_MANAGE",
+  FinanceReport: "FINANCE_REPORT",
+  BroadcastSend: "BROADCAST_SEND",
+  MessageManage: "MESSAGE_MANAGE",
+  PayrollApprove: "PAYROLL_APPROVE",
+  HrManage: "HR_MANAGE",
+  RecruitmentManage: "RECRUITMENT_MANAGE",
 } as const;
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -96,8 +107,8 @@ const ALL_STAFF = [
 type Rule = {
   /** Any of these roles grants it */
   roles: readonly string[];
-  /** …or this authority in the JWT `permissions` */
-  authority?: string;
+  /** …or this authority (any of these) in the JWT `permissions` */
+  authority?: string | readonly string[];
   source: "api" | "provisional";
 };
 
@@ -175,6 +186,52 @@ export const CAPABILITIES = {
     authority: A.PaymentConfirm,
     source: "provisional",
   },
+  /** Ask for a refund, credit note, correction or reversal (`POST /fee-adjustments`) */
+  "fees.adjust": {
+    roles: [...TOP, R.Admin, R.FinanceAdmin, R.Accountant],
+    authority: A.PaymentConfirm,
+    source: "api",
+  },
+  /** Approve or reject an adjustment — never the person who asked */
+  "fees.adjustApprove": { roles: [], authority: A.AdjustmentApprove, source: "api" },
+  /** Take a payment, full or part (`POST /payments`) */
+  "fees.payment": {
+    roles: [...TOP, R.Admin, R.FinanceAdmin, R.Accountant],
+    authority: A.PaymentConfirm,
+    source: "api",
+  },
+  /** Payment and adjustment lists, receipts, challans (FEE_READ) */
+  "fees.payments": {
+    roles: [...TOP, R.Admin, R.FinanceAdmin, R.Accountant, R.BranchAdmin],
+    authority: A.FeeRead,
+    source: "api",
+  },
+  /** Record and void expenses */
+  "finance.expenses": { roles: [], authority: A.ExpenseManage, source: "api" },
+  /** Read expenses: EXPENSE_MANAGE or FINANCE_REPORT */
+  "finance.expensesView": { roles: [], authority: [A.ExpenseManage, A.FinanceReport], source: "api" },
+  /** Profit & loss and unpaid-fee reports */
+  "finance.reports": { roles: [], authority: A.FinanceReport, source: "api" },
+  /** School-wide settings: billing, ratio, communication, HR */
+  "settings.school": { roles: [], authority: A.SettingsManage, source: "api" },
+
+  // ── Communication (phase 4) ─────────────────────────────────────────
+  /** Opening the Communications page: any of its API tabs, or the old demo tabs */
+  "comms.view": {
+    roles: [...TOP, R.Admin, R.Staff, R.BranchAdmin],
+    authority: [A.MessageManage, A.BroadcastSend, A.StudentCare, A.SettingsManage],
+    source: "api",
+  },
+  /** Parent conversations: read, answer, start, close */
+  "comms.messages": { roles: [], authority: A.MessageManage, source: "api" },
+  /** Announcements to parents / staff, and their delivery status */
+  "comms.broadcast": { roles: [], authority: A.BroadcastSend, source: "api" },
+  /** Children's leave requests from parents */
+  "comms.childLeave": { roles: [], authority: A.StudentCare, source: "api" },
+  /** Reading the notification texts (editing needs settings.school) */
+  "comms.templates": { roles: [], authority: [A.SettingsManage, A.BroadcastSend], source: "api" },
+  /** Communication settings: SETTINGS_MANAGE edits, MESSAGE_MANAGE may read */
+  "comms.settingsView": { roles: [], authority: [A.SettingsManage, A.MessageManage], source: "api" },
   "fees.challanGenerate": {
     roles: [...TOP, R.Admin, R.FinanceAdmin, R.Accountant],
     authority: A.ChallanGenerate,
@@ -240,8 +297,12 @@ export const CAPABILITIES = {
   /** Leave, overtime, shifts, qualifications, training, references, therapists, requisitions, PDFs */
   "hr.operations": { roles: HR_OPS, source: "api" },
   "hr.requisitionApprove": { roles: [R.CompanyAdmin], source: "api" },
-  "hr.payroll": { roles: HR_OPS, source: "api" },
-  "hr.payrollLock": { roles: HR_OPS, source: "api" },
+  /** Read the payroll sheet: HR_MANAGE or PAYROLL_APPROVE ("Payroll" in the phase 5 doc) */
+  "hr.payroll": { roles: HR_OPS, authority: [A.HrManage, A.PayrollApprove], source: "api" },
+  /** Generate payroll and move it to REVIEW */
+  "hr.payrollRun": { roles: HR_OPS, authority: A.HrManage, source: "api" },
+  /** Lock, reopen and pay payroll — only with PAYROLL_APPROVE (phase 5) */
+  "hr.payrollLock": { roles: [], authority: A.PayrollApprove, source: "api" },
   "hr.analytics": { roles: HR_OPS, source: "api" },
   /** Reading and resolving incidents / grievances, disciplinary actions, exits and clearance */
   "hr.governance": { roles: HR_OPS, source: "api" },
@@ -249,6 +310,19 @@ export const CAPABILITIES = {
   "hr.incidentLog": { roles: [...HR_OPS, R.Teacher], source: "api" },
   "hr.blacklistView": { roles: [R.CompanyAdmin, R.Hr], source: "api" },
   "hr.blacklist": { roles: [R.CompanyAdmin], source: "api" },
+  // ── HR phase 5 ──────────────────────────────────────────────────────
+  /** Own HR page (`/hr/me/**`): every staff login. 404 there means HR has not linked the login. */
+  "hr.self": { roles: [...ALL_STAFF, R.Hr], authority: [A.HrRead, A.HrManage], source: "api" },
+  /** Salary setup, tax, health records, appraisals, leave setup, substitutes, settlements, HR reports */
+  "hr.people": { roles: HR_OPS, authority: A.HrManage, source: "api" },
+  /** Approving and paying a final settlement */
+  "hr.settlementApprove": { roles: [], authority: A.PayrollApprove, source: "api" },
+  /** Interview panels and hiring checklists */
+  "hr.recruitmentManage": { roles: HR_OPS, authority: A.RecruitmentManage, source: "api" },
+  /** Reading HR settings: SETTINGS_MANAGE or HR_MANAGE; changing them needs settings.school */
+  "hr.settingsView": { roles: [], authority: [A.SettingsManage, A.HrManage], source: "api" },
+  /** Therapy plans and sessions */
+  "therapy.manage": { roles: [], authority: A.StudentCare, source: "api" },
   "classroom.view": {
     roles: [...TOP, R.Admin, R.Staff, R.Teacher, R.TempSubstituteTeacher, R.BranchAdmin],
     source: "provisional",
@@ -300,7 +374,8 @@ export function can(user: AccessSubject | null | undefined, capability: Capabili
 export function holdsCapability(user: AccessSubject, capability: Capability): boolean {
   const rule: Rule = CAPABILITIES[capability];
   if (user.roles.some((r) => rule.roles.includes(r))) return true;
-  return !!rule.authority && user.permissions.includes(rule.authority);
+  const authorities = rule.authority == null ? [] : typeof rule.authority === "string" ? [rule.authority] : rule.authority;
+  return authorities.some((a) => user.permissions.includes(a));
 }
 
 /**
@@ -317,9 +392,16 @@ const ROUTE_RULES: [prefix: string, capability: Capability][] = [
   ["/billing/create", "fees.manage"],
   ["/billing/fee-structures", "fees.read"],
   ["/billing/monthly-challans", "fees.challanGenerate"],
+  ["/billing/payments", "fees.payments"],
+  ["/billing/adjustments", "fees.payments"],
+  ["/billing/expenses", "finance.expensesView"],
+  ["/billing/reports", "finance.reports"],
   ["/billing", "finance.view"],
   ["/finance", "finance.view"],
   ["/hr/training", "erp.access"],
+  ["/hr/me", "hr.self"],
+  ["/hr/substitutes", "hr.people"],
+  ["/hr/reports", "hr.people"],
   ["/hr/leave", "hr.operations"],
   ["/hr/users", "staff.accounts"],
   ["/hr/inquiries", "hr.recruitment"],
@@ -331,11 +413,11 @@ const ROUTE_RULES: [prefix: string, capability: Capability][] = [
   ["/hr/incidents", "hr.incidentLog"],
   ["/hr", "hr.manage"],
   ["/parents", "family.manage"],
-  ["/communications", "family.manage"],
+  ["/communications", "comms.view"],
   ["/classrooms", "classroom.view"],
   ["/attendance", "classroom.view"],
   ["/academics", "classroom.view"],
-  ["/therapy", "classroom.view"],
+  ["/therapy", "therapy.manage"],
   ["/incidents", "classroom.view"],
   ["/inventory", "operations.manage"],
   ["/maintenance", "operations.manage"],

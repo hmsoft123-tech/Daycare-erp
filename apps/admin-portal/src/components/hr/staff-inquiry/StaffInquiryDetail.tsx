@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ScheduleInterviewModal } from "@/components/hr/staff-inquiry/ScheduleInterviewModal";
+import { HiringChecklist, InterviewPanel } from "@/components/hr/people/HiringPanels";
 import { OfferLinkModal } from "@/components/hr/staff-inquiry/OfferLinkModal";
 import { ComplianceDocumentRow as DocumentRow } from "@/components/hr/staff/ComplianceDocumentRow";
 import { useAccess } from "@/components/security/Can";
@@ -301,12 +302,21 @@ export function StaffInquiryDetail({ id }: { id: string }) {
                           }}
                         />
                       )}
+                      <InterviewPanel interviewId={iv.id} branchId={inquiry.branchId} />
                     </li>
                   ))}
                 </ul>
               )}
             </CardContent>
           </Card>
+
+          {access("hr.recruitmentManage") && (
+            <Card>
+              <CardContent className="p-6">
+                <HiringChecklist inquiryId={inquiry.id} />
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardContent className="p-6">

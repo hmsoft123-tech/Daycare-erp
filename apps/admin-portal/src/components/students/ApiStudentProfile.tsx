@@ -10,6 +10,8 @@ import { StudentProfile } from "@/components/students/StudentProfile";
 import { StudentSubscriptionsPanel } from "@/components/students/StudentSubscriptionsPanel";
 import { StudentBalancePanel } from "@/components/students/StudentBalancePanel";
 import { StudentTransferPanel } from "@/components/students/StudentTransferPanel";
+import { StudentStatusControl } from "@/components/students/StudentStatusControl";
+import { StudentFeesPanel } from "@/components/billing/StudentFeesPanel";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
 import { parentsFromApi, studentFromApi, type ApiClassroom, type ApiStudent } from "@/lib/students-api";
@@ -74,6 +76,7 @@ export function ApiStudentProfile({ id }: { id: string }) {
       label: "Services",
       content: <StudentSubscriptionsPanel studentId={id} branchCode={student.branchId} program={data.program ?? ""} />,
     },
+    { value: "fees", label: "Fees & payments", content: <StudentFeesPanel studentId={id} studentName={name} /> },
     { value: "balance", label: "Balance", content: <StudentBalancePanel studentId={id} /> },
     {
       value: "transfer",
@@ -95,6 +98,9 @@ export function ApiStudentProfile({ id }: { id: string }) {
       <PageHeader title={name} subtitle={[student.className, data.studentCode].filter(Boolean).join(" · ")}>
         {back}
       </PageHeader>
+      <div className="mb-4">
+        <StudentStatusControl studentId={id} status={data.status} />
+      </div>
       <StudentProfile
         student={student}
         parents={parents}

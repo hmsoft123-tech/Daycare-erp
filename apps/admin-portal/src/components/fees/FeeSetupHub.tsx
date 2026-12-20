@@ -445,7 +445,7 @@ export function FeeSetupHub() {
                                   <td className="py-2 pr-4 font-medium text-heading">{r.feeName || "—"}</td>
                                   <td className="py-2 pr-4">{serviceTypeLabel(r.serviceType)}</td>
                                   <td className="py-2 pr-4">{billingCycleLabel(r.billingCycle)}</td>
-                                  <td className="py-2 pr-4 text-right font-medium">{formatCurrency(r.baseAmount ?? 0)}</td>
+                                  <td className="py-2 pr-4 text-right font-medium">{formatCurrency(r.baseAmount ?? 0, r.currency || undefined)}</td>
                                   <td className="py-2 pr-4">{statusBadges(r)}</td>
                                   <td className="py-2">{ruleActions(r)}</td>
                                 </tr>
@@ -502,7 +502,7 @@ export function FeeSetupHub() {
                             </td>
                             <td className="py-2 pr-4">{serviceTypeLabel(r.serviceType)}</td>
                             <td className="py-2 pr-4 text-right font-medium">
-                              {formatCurrency(r.baseAmount ?? 0)}
+                              {formatCurrency(r.baseAmount ?? 0, r.currency || undefined)}
                               <span className="text-xs text-muted">{CYCLE_SUFFIX[r.billingCycle ?? ""] ?? ""}</span>
                             </td>
                             <td className="py-2 pr-4">{statusBadges(r)}</td>

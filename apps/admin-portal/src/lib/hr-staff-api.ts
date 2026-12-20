@@ -141,7 +141,11 @@ export type RequisitionRecord = Audit & {
   title: string;
   requiredHeadcount?: number | null;
   description?: string | null;
+  /** DRAFT, APPROVED, OPEN, FILLED or CLOSED */
   status?: string | null;
+  /** Last day applications are taken (phase 5) */
+  closesOn?: string | null;
+  filledAt?: string | null;
   approvedBy?: string | null;
   approvedAt?: string | null;
 };
@@ -202,6 +206,7 @@ export type IncidentRecord = Audit & {
   description: string;
   childInvolvedId?: number | null;
   isChildSafetyViolation?: boolean | null;
+  /** OPEN, INVESTIGATING (phase 5) or RESOLVED */
   status?: string | null;
   resolutionNotes?: string | null;
 };
@@ -239,6 +244,8 @@ export type ExitRecord = Audit & {
   reason?: string | null;
   status?: string | null;
   processedBy?: string | null;
+  /** Phase 5: `PUT /hr/governance/exits/{id}/interview` */
+  exitInterviewNotes?: string | null;
   /** Not in the spec's StaffExitRequest — read defensively in case the backend returns the provisioned items */
   clearanceItems?: ClearanceItem[] | null;
 };

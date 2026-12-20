@@ -18,6 +18,9 @@ import {
   Boxes,
   Warehouse,
   BarChart3,
+  ShoppingCart,
+  Undo2,
+  Wallet,
   Settings,
   LogOut,
   ClipboardList,
@@ -44,6 +47,7 @@ import {
   KeyRound,
   Settings2,
   CalendarRange,
+  UserCircle,
 } from "lucide-react";
 import { cn, getInitials } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
@@ -83,7 +87,7 @@ const navGroups = [
       { href: "/academics/virtual", label: "Virtual Classroom", icon: MonitorPlay },
       { href: "/incidents", label: "ABC Incidents", icon: AlertTriangle },
       { href: "/library", label: "Digital Library", icon: Library },
-      { href: "/therapy", label: "Therapy Logs", icon: HeartPulse },
+      { href: "/therapy", label: "Therapy", icon: HeartPulse },
     ],
   },
   {
@@ -113,6 +117,10 @@ const navGroups = [
     items: [
       { href: "/billing/fee-structures", label: "Fee Structures", icon: Settings2 },
       { href: "/billing/monthly-challans", label: "Monthly Challans", icon: CalendarRange },
+      { href: "/billing/payments", label: "Payments", icon: Wallet },
+      { href: "/billing/adjustments", label: "Refunds & Corrections", icon: Undo2 },
+      { href: "/billing/expenses", label: "Expenses", icon: ShoppingCart },
+      { href: "/billing/reports", label: "Finance Reports", icon: BarChart3 },
       { href: "/billing", label: "Billing & Invoices", icon: Receipt },
       { href: "/billing/ops", label: "HO Billing Pipeline", icon: Receipt },
       { href: "/billing/fee-locks", label: "HO Fee Approvals", icon: Lock },
@@ -126,7 +134,9 @@ const navGroups = [
   {
     label: "HR & Staff",
     items: [
+      { href: "/hr/me", label: "My HR", icon: UserCircle },
       { href: "/hr/dashboard", label: "HR Dashboard", icon: LayoutDashboard },
+      { href: "/hr/reports", label: "HR Reports", icon: BarChart3 },
       { href: "/hr/inquiries", label: "Staff Inquiries", icon: Briefcase },
       { href: "/hr/requisitions", label: "Job Requisitions", icon: ClipboardList },
       { href: "/hr/hire", label: "Hiring Wizard", icon: UserPlus },

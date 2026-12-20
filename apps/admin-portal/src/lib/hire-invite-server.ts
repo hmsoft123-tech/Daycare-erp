@@ -1,5 +1,4 @@
 import {
-  devFallbackTenant,
   resolveTenant,
   unsealToken,
 } from "@kinder-pilot/api-client/server";
@@ -32,7 +31,7 @@ export async function resolveHireInvite(
   if (!signed) {
     return { ok: false, reason: "This hiring link is invalid or has expired. Ask HR for a new invite." };
   }
-  const tenant = (await resolveTenant(host)) ?? devFallbackTenant(host);
+  const tenant = await resolveTenant(host);
   if (!tenant || tenant.tenantId !== signed.data.tenantId) {
     return { ok: false, reason: "This hiring link belongs to a different school." };
   }

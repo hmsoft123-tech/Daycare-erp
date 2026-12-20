@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAccess } from "@/components/security/Can";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
-import type { HrAnalyticsSummary } from "@/lib/hr-payroll-api";
+import type { HrAnalyticsSummary, PayrollCostRow } from "@/lib/hr-payroll-api";
 import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
 import { useTenantStore } from "@/lib/tenant-store";
 import { cn, formatCurrency } from "@/lib/utils";
@@ -41,6 +41,18 @@ export function HrAnalyticsPanel({ compact = false }: { compact?: boolean }) {
     enabled: allowed,
   });
 
+  /** The dashboard leaves the payroll cost empty when branches pay in different currencies. */
+  const year = new Date().getFullYear();
+  const costQuery = useQuery({
+    queryKey: ["hr-payroll-cost", tenantId, branchId, year],
+    queryFn: () =>
+      api.get<PayrollCostRow[]>(
+        `/hr/reports/payroll-cost?year=${year}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`
+      ),
+    enabled: allowed && !!data && data.totalMonthlyPayrollCost == null,
+    retry: 0,
+  });
+
   if (!allowed) return null;
 
   if (isPending) {
@@ -63,13 +75,28 @@ export function HrAnalyticsPanel({ compact = false }: { compact?: boolean }) {
     );
   }
 
+  /** Latest month in the cost report, one amount per currency (never added across currencies). */
+  const payrollCost = (() => {
+    if (data.totalMonthlyPayrollCost != null) return formatCurrency(data.totalMonthlyPayrollCost);
+    const rows = costQuery.data ?? [];
+    const latest = Math.max(0, ...rows.map((c) => c.month ?? 0));
+    const byCurrency = new Map<string, number>();
+    for (const c of rows) {
+      if ((c.month ?? 0) !== latest) continue;
+      const key = c.currency ?? "";
+      byCurrency.set(key, (byCurrency.get(key) ?? 0) + (c.gross ?? 0) + (c.employerCost ?? 0));
+    }
+    if (!byCurrency.size) return costQuery.isPending ? "…" : "—";
+    return [...byCurrency.entries()].map(([c, v]) => formatCurrency(v, c || undefined)).join(" · ");
+  })();
+
   const safety = data.childSafetyAlertsCount ?? 0;
   const tiles: Tile[] = [
     { label: "Active staff", value: count(data.totalActiveStaff), href: "/hr/staff" },
     { label: "Substitutes", value: count(data.totalSubstitutes), href: "/hr/staff" },
     { label: "Monthly turnover", value: pct(data.monthlyTurnoverRate), alert: (data.monthlyTurnoverRate ?? 0) > 5 },
     { label: "Absenteeism", value: pct(data.absenteeismRate), alert: (data.absenteeismRate ?? 0) > 5 },
-    { label: "Monthly payroll cost", value: formatCurrency(data.totalMonthlyPayrollCost ?? 0), href: "/hr/payroll" },
+    { label: "Monthly payroll cost", value: payrollCost, href: "/hr/payroll" },
     {
       label: "Documents to verify",
       value: count(data.pendingDocVerificationsCount),

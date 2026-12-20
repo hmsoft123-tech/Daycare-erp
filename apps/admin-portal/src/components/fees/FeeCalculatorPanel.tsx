@@ -161,26 +161,26 @@ export function FeeCalculatorPanel({ companyCode, branchCode, programs, discount
                       <span className="ml-1 rounded bg-surface px-1 text-[10px] text-brand-700">branch price</span>
                     )}
                   </dt>
-                  <dd className="font-medium">{formatCurrency(item.baseAmount ?? 0)}</dd>
+                  <dd className="font-medium">{formatCurrency(item.baseAmount ?? 0, result.currency || undefined)}</dd>
                 </div>
               ))}
               {(result.discounts ?? []).map((d, i) => (
                 <div key={`${d.discountCode}-${i}`} className="flex justify-between text-emerald-700">
                   <dt>{d.name ?? d.discountCode}</dt>
-                  <dd>−{formatCurrency(d.calculatedDiscountAmount ?? 0)}</dd>
+                  <dd>−{formatCurrency(d.calculatedDiscountAmount ?? 0, result.currency || undefined)}</dd>
                 </div>
               ))}
               <div className="flex justify-between border-t border-brand-200 pt-2 text-muted">
                 <dt>Gross</dt>
-                <dd>{formatCurrency(result.grossAmount ?? 0)}</dd>
+                <dd>{formatCurrency(result.grossAmount ?? 0, result.currency || undefined)}</dd>
               </div>
               <div className="flex justify-between text-muted">
                 <dt>Total discount</dt>
-                <dd>−{formatCurrency(result.totalDiscount ?? 0)}</dd>
+                <dd>−{formatCurrency(result.totalDiscount ?? 0, result.currency || undefined)}</dd>
               </div>
               <div className="flex justify-between font-bold text-heading">
                 <dt>Net</dt>
-                <dd>{formatCurrency(result.netAmount ?? 0)}</dd>
+                <dd>{formatCurrency(result.netAmount ?? 0, result.currency || undefined)}</dd>
               </div>
             </dl>
           )}

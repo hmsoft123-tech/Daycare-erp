@@ -34,6 +34,8 @@ export function EditStaffModal({
     branchId: staff.branchId ?? "",
     classroomId: staff.classroomId ?? "",
     shiftType: staff.shiftType ?? "",
+    joiningDate: staff.joiningDate?.slice(0, 10) ?? "",
+    probationEndDate: staff.probationEndDate?.slice(0, 10) ?? "",
     isSubstitutePool: staff.isSubstitutePool ? "true" : "",
     phone: staff.phone ?? "",
     address: staff.address ?? "",
@@ -70,13 +72,26 @@ export function EditStaffModal({
                 defaultValue: initial.branchId,
               },
               { name: "classroomId", label: "Classroom", defaultValue: initial.classroomId },
+              { name: "joiningDate", label: "Joining date", type: "date", defaultValue: initial.joiningDate },
+              { name: "probationEndDate", label: "Probation ends", type: "date", defaultValue: initial.probationEndDate },
               { name: "phone", label: "Phone", defaultValue: initial.phone },
               { name: "address", label: "Address", defaultValue: initial.address },
               { name: "emergencyContactName", label: "Emergency contact", defaultValue: initial.emergencyContactName },
               { name: "emergencyContactPhone", label: "Emergency phone", defaultValue: initial.emergencyContactPhone },
               { name: "isSubstitutePool", label: "In the substitute pool (can cover other classrooms)", type: "checkbox", defaultValue: initial.isSubstitutePool },
             ]}
-            validate={(v) => ({ salary: v.salary && Number(v.salary) < 0 ? "Cannot be negative" : undefined })}
+            validate={(v) => ({
+              salary: v.salary && Number(v.salary) < 0 ? "Cannot be negative" : undefined,
+              // A new branch clears the classroom on the server, so ask for the new branch's classroom.
+              classroomId:
+                v.branchId !== initial.branchId && initial.classroomId && v.classroomId === initial.classroomId
+                  ? "The new branch clears the classroom. Enter a classroom of the new branch, or leave it empty."
+                  : undefined,
+              probationEndDate:
+                v.joiningDate && v.probationEndDate && v.probationEndDate < v.joiningDate
+                  ? "Must be on or after the joining date"
+                  : undefined,
+            })}
             onSubmit={async (v) => {
               const body: Record<string, unknown> = {};
               for (const [k, val] of Object.entries(v)) {

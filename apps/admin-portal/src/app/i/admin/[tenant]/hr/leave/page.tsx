@@ -1,14 +1,14 @@
 import { PageHeader } from "@/components/layout/PageHeader";
-import { LeaveHub } from "@/components/hr/LeaveHub";
+import { LeavePageTabs } from "@/components/hr/people/LeavePageTabs";
 
 export default function LeavePage() {
   return (
     <>
       <PageHeader
         title="Leave Management"
-        subtitle="Apply · view · approve / reject · balance"
+        subtitle="Requests and approvals · cover for absent staff · leave types"
       />
-      <LeaveHub />
+      <LeavePageTabs />
     </>
   );
 }

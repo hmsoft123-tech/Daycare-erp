@@ -1,14 +1,11 @@
 import { NextResponse } from "next/server";
-import { apiBaseUrl, clientIp, devFallbackTenant, rateLimit, resolveTenant } from "./backend";
-import { clearSessionCookies, mintDevToken } from "./auth";
+import { apiBaseUrl, clientIp, rateLimit, resolveTenant } from "./backend";
+import { clearSessionCookies } from "./auth";
 import { getCookie, jsonError, rejectCrossSite } from "./guard";
 import { traceBackend } from "./trace";
 import {
-  ACCESS_COOKIE,
-  DEV_ACCESS_TOKEN,
-  cookieOptions,
-  SESSION_COOKIE,
-  devAuthBypass,
+  STAFF_COOKIES,
+  type CookieNames,
   unsealSession,
 } from "./session";
 
@@ -23,10 +20,14 @@ type ProxyOptions = {
   allow: RegExp[];
   /** Max request body in bytes (default 15 MB, enough for document uploads). */
   maxBodyBytes?: number;
+  /** The app's session cookies (default: the staff portal's). */
+  cookies?: CookieNames;
 };
 
-const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "accept-language"];
-const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition", "content-length"];
+/** `idempotency-key`: payments send one per attempt so a retry never pays twice. */
+const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "accept-language", "idempotency-key"];
+/** `x-total-count` / `x-total-pages`: paging totals of list endpoints. */
+const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition", "content-length", "x-total-count", "x-total-pages"];
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 /** Validates path segments and joins them; rejects traversal / encoded separators. */
@@ -130,7 +131,7 @@ async function forward(
  * Authenticated BFF proxy: /api/bff/<path> → {API_BASE_URL}/api/v1/<path>
  * with the JWT from the HttpOnly cookie. The browser never sees the token.
  */
-export function createBffProxy({ allow, maxBodyBytes = 15 * 1024 * 1024 }: ProxyOptions) {
+export function createBffProxy({ allow, maxBodyBytes = 15 * 1024 * 1024, cookies = STAFF_COOKIES }: ProxyOptions) {
   return async function handler(request: Request, context: RouteContext) {
     if (!METHODS.has(request.method.toUpperCase())) return jsonError(405, "Method not allowed");
 
@@ -140,13 +141,9 @@ export function createBffProxy({ allow, maxBodyBytes = 15 * 1024 * 1024 }: Proxy
     const path = buildPath((await context.params).path);
     if (!path || !allow.some((re) => re.test(path))) return jsonError(404, "Not found");
 
-    let token = getCookie(request, ACCESS_COOKIE);
-    const session = await unsealSession(getCookie(request, SESSION_COOKIE));
-    if (!token || !session) return clearSessionCookies(jsonError(401, "Not signed in"));
-
-    // Dev bypass session still holding the placeholder: get a working dev JWT now.
-    const upgradeToken = devAuthBypass() && token === DEV_ACCESS_TOKEN;
-    if (upgradeToken) token = await mintDevToken(session);
+    const token = getCookie(request, cookies.access);
+    const session = await unsealSession(getCookie(request, cookies.session));
+    if (!token || !session) return clearSessionCookies(jsonError(401, "Not signed in"), cookies);
 
     const wait = rateLimit(`bff:${session.tenantId}:${session.userId}`, 600, 60_000);
     if (wait) return jsonError(429, "Too many requests.", { "Retry-After": String(wait) });
@@ -158,15 +155,7 @@ export function createBffProxy({ allow, maxBodyBytes = 15 * 1024 * 1024 }: Proxy
       { Authorization: `Bearer ${token}`, "X-Tenant-ID": session.tenantId },
       maxBodyBytes
     );
-    if (upgradeToken && token !== DEV_ACCESS_TOKEN) {
-      res.cookies.set(
-        ACCESS_COOKIE,
-        token,
-        cookieOptions(session.exp - Math.floor(Date.now() / 1000))
-      );
-    }
-    // Dev bypass sessions may carry no real JWT, so a 401 must not sign them out.
-    return res.status === 401 && !devAuthBypass() ? clearSessionCookies(res) : res;
+    return res.status === 401 ? clearSessionCookies(res, cookies) : res;
   };
 }
 
@@ -189,7 +178,7 @@ export function createPublicProxy({ allow, maxBodyBytes = 15 * 1024 * 1024 }: Pr
     if (wait) return jsonError(429, "Too many requests.", { "Retry-After": String(wait) });
 
     const host = request.headers.get("host");
-    const tenantId = ((await resolveTenant(host)) ?? devFallbackTenant(host))?.tenantId;
+    const tenantId = (await resolveTenant(host))?.tenantId;
     if (!tenantId) return jsonError(404, "This school address is not recognised.");
 
     // The widget endpoints only answer websites on the company's allowed list. This app

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { ColorModeProvider } from "@/components/providers/ColorModeProvider";
+import { QueryProvider } from "@/components/providers/QueryProvider";
 import { COLOR_MODE_BOOT_SCRIPT } from "@/lib/color-mode";
 import "./globals.css";
 
@@ -26,7 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: COLOR_MODE_BOOT_SCRIPT }} />
       </head>
       <body className={`${inter.variable} ${plusJakarta.variable} antialiased`}>
-        <ColorModeProvider>{children}</ColorModeProvider>
+        <ColorModeProvider>
+          <QueryProvider>{children}</QueryProvider>
+        </ColorModeProvider>
       </body>
     </html>
   );

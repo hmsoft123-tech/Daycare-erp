@@ -19,12 +19,20 @@ import { OpsForm } from "@/components/hr/staff/OpsForm";
 import { EditStaffModal } from "@/components/hr/staff/EditStaffModal";
 import { useHrRecord } from "@/components/hr/staff/use-hr-record";
 import { ConductPanel, ExitPanel, StaffDocumentsBar, TherapyPanel } from "@/components/hr/staff/StaffGovernancePanels";
+import {
+  StaffAppraisalsPanel,
+  StaffHealthPanel,
+  StaffLeaveBalancePanel,
+  StaffLoginLink,
+  StaffPayPanel,
+  StaffSignedPoliciesPanel,
+} from "@/components/hr/people/StaffPeoplePanels";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
+import { useLeaveTypes } from "@/lib/hooks/use-leave-types";
 import { ONBOARDING_DOCUMENTS, type ComplianceDocStatus } from "@/lib/hr-recruitment-api";
 import {
   isExpired,
-  LEAVE_TYPES,
   SHIFT_LABEL,
   STAFF_POLICIES,
   STAFF_STATUS_LABEL,
@@ -68,6 +76,9 @@ export function ApiStaffProfile({ id }: { id: string }) {
   const canEdit = access("hr.staffEdit");
   /** Leave, shifts, training, conduct, exit and PDFs — a narrower role list than the profile itself */
   const canManage = access("hr.operations");
+  /** Phase 5: pay set-up, health, appraisals, balances and the login link need HR_MANAGE */
+  const canPeople = access("hr.people");
+  const canPay = access("hr.payroll");
   const save = useHrRecord();
   const [editOpen, setEditOpen] = useState(false);
   const [biometric, setBiometric] = useState("");
@@ -79,6 +90,7 @@ export function ApiStaffProfile({ id }: { id: string }) {
     queryFn: () => api.get<HrStaffDetail>(`/hr/staff/${encodeURIComponent(id)}`),
   });
 
+  const leaveTypes = useLeaveTypes(m?.branchId);
   const staffId = Number(id);
   const base = `/hr/operations/staff/${staffId}`;
   // Shifts cannot be filtered by staff on the API, so this person's rows are picked out here.
@@ -214,13 +226,25 @@ export function ApiStaffProfile({ id }: { id: string }) {
               <TabsTrigger value="shifts">Shifts</TabsTrigger>
               <TabsTrigger value="qualifications">Qualifications &amp; training</TabsTrigger>
               <TabsTrigger value="references">References &amp; policies</TabsTrigger>
+              <TabsTrigger value="health">Health</TabsTrigger>
               <TabsTrigger value="therapy">Therapy</TabsTrigger>
               <TabsTrigger value="conduct">Conduct</TabsTrigger>
               <TabsTrigger value="exit">Exit</TabsTrigger>
             </>
           )}
+          {(canPay || canPeople) && <TabsTrigger value="pay">Pay</TabsTrigger>}
+          {canPeople && <TabsTrigger value="appraisals">Appraisals</TabsTrigger>}
         </TabsList>
 
+        <TabsContent value="pay" className="mt-4">
+          <StaffPayPanel m={m} />
+        </TabsContent>
+        <TabsContent value="appraisals" className="mt-4">
+          <StaffAppraisalsPanel m={m} />
+        </TabsContent>
+        <TabsContent value="health" className="mt-4">
+          <StaffHealthPanel m={m} />
+        </TabsContent>
         <TabsContent value="therapy" className="mt-4">
           <TherapyPanel m={m} />
         </TabsContent>
@@ -245,6 +269,11 @@ export function ApiStaffProfile({ id }: { id: string }) {
               <Field label="Record created" value={m.createdAt ? formatDate(m.createdAt) : null} />
             </dl>
           </Section>
+          {canPeople && (
+            <Section title="Login account">
+              <StaffLoginLink m={m} />
+            </Section>
+          )}
           {canManage && (
             <Section title="Biometric attendance">
               <p className="text-sm text-muted">
@@ -284,12 +313,14 @@ export function ApiStaffProfile({ id }: { id: string }) {
         </TabsContent>
 
         <TabsContent value="leave" className="mt-4 space-y-4">
+          {canPeople && <StaffLeaveBalancePanel m={m} />}
           <Section title="Leave requests">
             {canManage && (
               <OpsForm
+                key={leaveTypes.options.map((o) => o.id).join()}
                 submitLabel="Apply for leave"
                 fields={[
-                  { name: "leaveType", label: "Leave type", type: "select", options: LEAVE_TYPES, required: true, defaultValue: "CASUAL" },
+                  { name: "leaveType", label: "Leave type", type: "select", options: leaveTypes.options, required: true, defaultValue: leaveTypes.options[0]?.id ?? "" },
                   { name: "reason", label: "Reason", placeholder: "e.g. Family emergency" },
                   { name: "startDate", label: "From", type: "date", required: true },
                   { name: "endDate", label: "To", type: "date", required: true },
@@ -510,6 +541,7 @@ export function ApiStaffProfile({ id }: { id: string }) {
               </ul>
             )}
           </Section>
+          {canPeople && <StaffSignedPoliciesPanel m={m} />}
           <Section title="Policy acknowledgements">
             <p className="text-sm text-muted">
               Record that this staff member has read and e-signed each policy (signed in person with HR).

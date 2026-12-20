@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Loader2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,10 @@ import { useBranches } from "@/lib/hooks/use-branches";
 import { useBranchFilter } from "@/lib/hooks/use-branch-filter";
 import { useTenantStore } from "@/lib/tenant-store";
 import type { CreateJobInquiryBody, HrJobInquiry } from "@/lib/hr-recruitment-api";
+import type { RequisitionRecord } from "@/lib/hr-staff-api";
+
+const NO_VACANCY = "__none";
+const OPEN_VACANCY = ["APPROVED", "OPEN"];
 
 type Props = {
   open: boolean;
@@ -65,7 +70,21 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
   const [branchId, setBranchId] = useState("");
   const [source, setSource] = useState("WALK_IN");
   const [priority, setPriority] = useState("Normal");
+  const [vacancy, setVacancy] = useState(NO_VACANCY);
   const [saving, setSaving] = useState(false);
+
+  /** Open vacancies of the chosen branch. Users without HR operations rights get 403: the picker then stays hidden. */
+  const vacancies = useQuery({
+    queryKey: ["hr-requisitions", tenantId, "open", branchId || null],
+    queryFn: () => {
+      const qs = new URLSearchParams({ companyId: tenantId });
+      if (branchId) qs.set("branchId", branchId);
+      return api.get<RequisitionRecord[]>(`/hr/operations/requisitions?${qs}`);
+    },
+    enabled: open && !!tenantId,
+    retry: 0,
+    select: (rows) => rows.filter((r) => OPEN_VACANCY.includes((r.status ?? "").toUpperCase())),
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -74,6 +93,7 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
     setBranchId(selectedBranch ?? branches[0]?.code ?? "");
     setSource("WALK_IN");
     setPriority("Normal");
+    setVacancy(NO_VACANCY);
     setErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -109,6 +129,7 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
       priorityBadge: priority === "Normal" ? undefined : priority,
       companyId: tenantId || undefined,
       branchId: branchId || undefined,
+      requisitionId: vacancy === NO_VACANCY ? undefined : Number(vacancy),
     };
 
     setSaving(true);
@@ -168,7 +189,13 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label>Branch</Label>
-            <Select value={branchId} onValueChange={setBranchId}>
+            <Select
+              value={branchId}
+              onValueChange={(b) => {
+                setBranchId(b);
+                setVacancy(NO_VACANCY);
+              }}
+            >
               <SelectTrigger className="mt-1"><SelectValue placeholder="Select branch" /></SelectTrigger>
               <SelectContent>
                 {branches.map((b) => (
@@ -182,6 +209,30 @@ export function AddStaffInquiryModal({ open, onClose, onSaved }: Props) {
             <Input id="cCnic" className="mt-1" placeholder="42101-1234567-8" value={v.cnic} onChange={set("cnic")} />
           </div>
         </div>
+        {!!vacancies.data?.length && (
+          <div>
+            <Label>Vacancy (optional)</Label>
+            <Select
+              value={vacancy}
+              onValueChange={(id) => {
+                setVacancy(id);
+                const picked = vacancies.data?.find((r) => String(r.id) === id);
+                if (picked && !v.position.trim()) setV((prev) => ({ ...prev, position: picked.title }));
+              }}
+            >
+              <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_VACANCY}>Not for a specific vacancy</SelectItem>
+                {vacancies.data.map((r) => (
+                  <SelectItem key={r.id} value={String(r.id)}>
+                    {r.title}
+                    {r.closesOn ? ` · closes ${r.closesOn}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor="cQual">Highest qualification</Label>

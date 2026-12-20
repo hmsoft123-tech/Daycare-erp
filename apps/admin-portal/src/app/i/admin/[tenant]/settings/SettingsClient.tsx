@@ -12,11 +12,17 @@ import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { RolesPrivileges } from "@/components/settings/RolesPrivileges";
 import { WidgetSettings } from "@/components/settings/WidgetSettings";
+import { BillingSettingsPanel } from "@/components/settings/BillingSettingsPanel";
+import { CommunicationSettingsPanel } from "@/components/settings/CommunicationSettingsPanel";
+import { HrSettingsPanel } from "@/components/settings/HrSettingsPanel";
 
 const TABS = [
   { id: "organization", label: "Organization" },
   { id: "users", label: "Users & roles" },
   { id: "notifications", label: "Notifications" },
+  { id: "billing", label: "Billing" },
+  { id: "communication", label: "Communication" },
+  { id: "hr", label: "HR" },
   { id: "website", label: "Website widget" },
   { id: "integrations", label: "Integrations" },
   { id: "operations", label: "Operations" },
@@ -83,6 +89,12 @@ export function SettingsClient() {
           </CardContent>
         </Card>
       )}
+
+      {tab === "billing" && <BillingSettingsPanel />}
+
+      {tab === "communication" && <CommunicationSettingsPanel />}
+
+      {tab === "hr" && <HrSettingsPanel />}
 
       {tab === "website" && <WidgetSettings />}
 

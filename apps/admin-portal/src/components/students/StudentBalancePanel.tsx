@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, RefreshCw, Wallet } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Undo2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,46 +22,37 @@ import { useApiClient } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/admissions-api";
 import {
   LEDGER_TYPE_LABELS,
-  MANUAL_LEDGER_TYPES,
   balancePath,
+  type AdvancePaymentRequest,
   type ApiStudentBalance,
-  type LedgerTransactionType,
 } from "@/lib/students-api";
+import {
+  ADJUSTMENT_LABELS,
+  PAYMENT_METHODS,
+  paymentMethodLabel,
+  type AdjustmentRequest,
+  type ApiAdjustment,
+  type PaymentMethod,
+} from "@/lib/billing-api";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 
-type Direction = "credit" | "debit";
+const NO_METHOD = "__none";
 
-/** Usual direction per type — staff can still change it, and the confirm step shows the signed amount. */
-const DEFAULT_DIRECTION: Record<LedgerTransactionType, Direction> = {
-  ADVANCE_PAYMENT: "credit",
-  OVERPAYMENT_CREDIT: "credit",
-  CREDIT_ADJUSTMENT: "credit",
-  REFUND: "debit",
-  CHALLAN_DEBIT: "debit",
-};
-
-/** Signed money: "+PKR 200" / "−PKR 200". */
-const signed = (n: number) => `${n < 0 ? "−" : "+"}${formatCurrency(Math.abs(n))}`;
+/** Adjustments asked for from this panel; credit notes and reversals start from a challan or a payment. */
+type BalanceAdjustment = Extract<AdjustmentRequest["type"], "REFUND" | "CORRECTION">;
 
 /**
  * Student credit balance: `GET /fees/students/{id}/balance` (balance + ledger,
- * newest first) and `POST` to record an advance payment or adjustment. The
- * balance shown is always the server's — never summed in the browser.
+ * newest first). Staff record an advance payment here (`POST` balance, positive
+ * `ADVANCE_PAYMENT` only). Refunds and corrections are requests to
+ * `POST /fee-adjustments`: nothing changes until a second person approves them.
+ * The balance shown is always the server's, never summed in the browser.
  */
 export function StudentBalancePanel({ studentId }: { studentId: string }) {
   const api = useApiClient();
   const queryClient = useQueryClient();
   const canRecord = useCan("fees.balance");
-
-  const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [type, setType] = useState<LedgerTransactionType>("ADVANCE_PAYMENT");
-  const [direction, setDirection] = useState<Direction>("credit");
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
-  const [challanNumber, setChallanNumber] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
+  const canAdjust = useCan("fees.adjust");
 
   const queryKey = ["student-balance", studentId];
   const { data, isPending, isError, error, refetch, isFetching } = useQuery({
@@ -69,50 +60,113 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
     queryFn: () => api.get<ApiStudentBalance>(balancePath(studentId)),
   });
   const balance = data?.currentBalance ?? 0;
+  const currency = data?.currency || undefined;
+  const money = (n: number) => formatCurrency(n, currency);
+  const signed = (n: number) => `${n < 0 ? "−" : "+"}${money(Math.abs(n))}`;
   const ledger = data?.ledger ?? [];
 
-  const signedAmount = (direction === "debit" ? -1 : 1) * Number(amount);
+  /* ── Advance payment ── */
+  const [advanceOpen, setAdvanceOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<string>(NO_METHOD);
+  const [description, setDescription] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
 
-  const openForm = () => {
-    setType("ADVANCE_PAYMENT");
-    setDirection("credit");
+  const openAdvance = () => {
     setAmount("");
+    setMethod(NO_METHOD);
     setDescription("");
-    setChallanNumber("");
     setErrors({});
     setConfirming(false);
-    setOpen(true);
+    setAdvanceOpen(true);
   };
 
-  const review = () => {
+  const reviewAdvance = () => {
     const next: Record<string, string> = {};
     const n = Number(amount);
     if (!amount.trim() || !Number.isFinite(n) || n <= 0) next.amount = "Enter an amount above 0";
     else if (Math.round(n * 100) !== n * 100) next.amount = "At most 2 decimal places";
-    if (description.trim().length < 5) next.description = "Describe what this entry is for";
     setErrors(next);
     if (!Object.keys(next).length) setConfirming(true);
   };
 
-  const submit = async () => {
+  const submitAdvance = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      const r = await api.post<ApiStudentBalance>(balancePath(studentId), {
-        amount: signedAmount,
-        transactionType: type,
-        description: description.trim(),
-        challanNumber: challanNumber.trim() || undefined,
-      });
-      toast.success(`Recorded. Balance is now ${formatCurrency(r?.currentBalance ?? 0)}.`);
-      setOpen(false);
+      const body: AdvancePaymentRequest = {
+        amount: Number(amount),
+        transactionType: "ADVANCE_PAYMENT",
+        paymentMethod: method === NO_METHOD ? undefined : (method as PaymentMethod),
+        description: description.trim() || undefined,
+      };
+      const r = await api.post<ApiStudentBalance>(balancePath(studentId), body);
+      toast.success(`Advance recorded. Balance is now ${formatCurrency(r?.currentBalance ?? 0, r?.currency || currency)}.`);
+      setAdvanceOpen(false);
       if (r) queryClient.setQueryData(queryKey, r);
       void queryClient.invalidateQueries({ queryKey });
     } catch (e) {
-      toast.error(apiErrorMessage(e, "Could not record the entry."));
+      toast.error(apiErrorMessage(e, "Could not record the advance payment."));
       setConfirming(false);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /* ── Refund / correction request ── */
+  const [adjOpen, setAdjOpen] = useState(false);
+  const [adjType, setAdjType] = useState<BalanceAdjustment>("REFUND");
+  const [adjAmount, setAdjAmount] = useState("");
+  const [adjMethod, setAdjMethod] = useState<PaymentMethod>("CASH");
+  const [adjChallan, setAdjChallan] = useState("");
+  const [adjReason, setAdjReason] = useState("");
+  const [adjErrors, setAdjErrors] = useState<Record<string, string>>({});
+  const [adjBusy, setAdjBusy] = useState(false);
+
+  const openAdjustment = () => {
+    setAdjType("REFUND");
+    setAdjAmount("");
+    setAdjMethod("CASH");
+    setAdjChallan("");
+    setAdjReason("");
+    setAdjErrors({});
+    setAdjOpen(true);
+  };
+
+  const submitAdjustment = async () => {
+    const next: Record<string, string> = {};
+    const n = Number(adjAmount);
+    if (!adjAmount.trim() || !Number.isFinite(n) || n === 0) next.amount = "Enter an amount";
+    else if (adjType === "REFUND" && n < 0) next.amount = "A refund is a positive amount";
+    else if (Math.round(n * 100) !== n * 100) next.amount = "At most 2 decimal places";
+    if (adjReason.trim().length < 3) next.reason = "Say why";
+    setAdjErrors(next);
+    if (Object.keys(next).length || adjBusy) return;
+
+    setAdjBusy(true);
+    try {
+      const body: AdjustmentRequest = {
+        type: adjType,
+        studentId: Number(studentId),
+        amount: n,
+        currency,
+        reason: adjReason.trim(),
+        ...(adjType === "REFUND"
+          ? { method: adjMethod, challanNumber: adjChallan.trim() || undefined }
+          : {}),
+      };
+      const r = await api.post<ApiAdjustment>("/fee-adjustments", body);
+      toast.success(
+        `${ADJUSTMENT_LABELS[adjType]} ${r?.adjustmentNumber ?? ""} sent for approval. The balance changes once it is approved.`
+      );
+      setAdjOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["fee-adjustments"] });
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not send the request."));
+    } finally {
+      setAdjBusy(false);
     }
   };
 
@@ -129,15 +183,21 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
               Advance payments and credits. Monthly challan generation deducts available credit automatically.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={isFetching}>
               <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
               Refresh
             </Button>
+            {canAdjust && (
+              <Button size="sm" variant="outline" onClick={openAdjustment}>
+                <Undo2 className="h-4 w-4" />
+                Refund or correction
+              </Button>
+            )}
             {canRecord && (
-              <Button size="sm" onClick={openForm}>
+              <Button size="sm" onClick={openAdvance}>
                 <Plus className="h-4 w-4" />
-                Record entry
+                Record advance
               </Button>
             )}
           </div>
@@ -159,7 +219,7 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
             <div className="rounded-2xl bg-bg p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Available credit</p>
               <p className={cn("font-heading text-2xl font-bold", balance < 0 ? "text-danger" : "text-heading")}>
-                {formatCurrency(balance)}
+                {money(balance)}
               </p>
               <p className="text-xs text-muted">
                 {balance > 0
@@ -209,73 +269,39 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
         )}
       </CardContent>
 
-      <ModalPortal open={open} onClose={busy ? () => {} : () => setOpen(false)} closeOnBackdrop={!busy}>
+      {/* Advance payment */}
+      <ModalPortal open={advanceOpen} onClose={busy ? () => {} : () => setAdvanceOpen(false)} closeOnBackdrop={!busy}>
         <div className="border-b border-[#F1F3F5] px-6 py-5">
           <h2 className="font-heading text-lg font-bold text-heading">
-            {confirming ? "Confirm ledger entry" : "Record ledger entry"}
+            {confirming ? "Confirm advance payment" : "Record advance payment"}
           </h2>
-          <p className="mt-1 text-sm text-muted">Current balance {formatCurrency(balance)}</p>
+          <p className="mt-1 text-sm text-muted">Current balance {money(balance)}</p>
         </div>
         {confirming ? (
           <div className="space-y-2 px-6 py-5 text-sm">
             <p>
-              <span className="text-muted">Type:</span> {LEDGER_TYPE_LABELS[type]}
+              <span className="text-muted">Amount:</span>{" "}
+              <span className="font-bold text-emerald-700">{signed(Number(amount))}</span> (adds credit)
             </p>
             <p>
-              <span className="text-muted">Amount sent:</span>{" "}
-              <span className={cn("font-bold", signedAmount < 0 ? "text-danger" : "text-emerald-700")}>{signed(signedAmount)}</span>{" "}
-              ({direction === "credit" ? "adds credit" : "removes credit"})
+              <span className="text-muted">Paid by:</span> {method === NO_METHOD ? "Not stated" : paymentMethodLabel(method)}
             </p>
-            <p>
-              <span className="text-muted">Description:</span> {description.trim()}
-            </p>
-            {challanNumber.trim() && (
+            {description.trim() && (
               <p>
-                <span className="text-muted">Challan:</span> {challanNumber.trim()}
+                <span className="text-muted">Description:</span> {description.trim()}
               </p>
             )}
-            <p className="pt-2 text-xs text-muted">Ledger entries cannot be edited — a mistake needs a correcting entry.</p>
+            <p className="pt-2 text-xs text-muted">
+              Ledger entries cannot be edited. A mistake needs a correction request, which a second person approves.
+            </p>
           </div>
         ) : (
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <Label>Type</Label>
-                <Select
-                  value={type}
-                  onValueChange={(v) => {
-                    setType(v as LedgerTransactionType);
-                    setDirection(DEFAULT_DIRECTION[v as LedgerTransactionType]);
-                  }}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MANUAL_LEDGER_TYPES.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {LEDGER_TYPE_LABELS[t]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Effect</Label>
-                <Select value={direction} onValueChange={(v) => setDirection(v as Direction)}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="credit">Adds credit (+)</SelectItem>
-                    <SelectItem value="debit">Removes credit (−)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="ledgerAmount">Amount (PKR)</Label>
+                <Label htmlFor="advanceAmount">Amount{currency ? ` (${currency})` : ""}</Label>
                 <Input
-                  id="ledgerAmount"
+                  id="advanceAmount"
                   className="mt-1"
                   type="number"
                   min={0}
@@ -287,19 +313,26 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
                 {errors.amount && <p className="mt-1 text-xs text-danger">{errors.amount}</p>}
               </div>
               <div>
-                <Label htmlFor="ledgerChallan">Challan number (optional)</Label>
-                <Input
-                  id="ledgerChallan"
-                  className="mt-1 font-mono"
-                  value={challanNumber}
-                  onChange={(e) => setChallanNumber(e.target.value)}
-                />
+                <Label>Paid by (optional)</Label>
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_METHOD}>Not stated</SelectItem>
+                    {PAYMENT_METHODS.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <div>
-              <Label htmlFor="ledgerDesc">Description</Label>
+              <Label htmlFor="advanceDesc">Description (optional)</Label>
               <Textarea
-                id="ledgerDesc"
+                id="advanceDesc"
                 className="mt-1"
                 rows={2}
                 maxLength={300}
@@ -307,22 +340,111 @@ export function StudentBalancePanel({ studentId }: { studentId: string }) {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
-              {errors.description && <p className="mt-1 text-xs text-danger">{errors.description}</p>}
             </div>
           </div>
         )}
         <div className="flex justify-end gap-3 border-t border-[#F1F3F5] bg-bg/40 px-6 py-4">
-          <Button variant="outline" disabled={busy} onClick={() => (confirming ? setConfirming(false) : setOpen(false))}>
+          <Button variant="outline" disabled={busy} onClick={() => (confirming ? setConfirming(false) : setAdvanceOpen(false))}>
             {confirming ? "Back" : "Cancel"}
           </Button>
           {confirming ? (
-            <Button disabled={busy} onClick={() => void submit()}>
+            <Button disabled={busy} onClick={() => void submitAdvance()}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              Record entry
+              Record advance
             </Button>
           ) : (
-            <Button onClick={review}>Review</Button>
+            <Button onClick={reviewAdvance}>Review</Button>
           )}
+        </div>
+      </ModalPortal>
+
+      {/* Refund / correction request */}
+      <ModalPortal open={adjOpen} onClose={adjBusy ? () => {} : () => setAdjOpen(false)} closeOnBackdrop={!adjBusy}>
+        <div className="border-b border-[#F1F3F5] px-6 py-5">
+          <h2 className="font-heading text-lg font-bold text-heading">Ask for a refund or correction</h2>
+          <p className="mt-1 text-sm text-muted">
+            A second person with approval rights must approve it. Nothing changes before that.
+          </p>
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label>Type</Label>
+              <Select value={adjType} onValueChange={(v) => setAdjType(v as BalanceAdjustment)}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="REFUND">Refund: pay credit or a paid challan back</SelectItem>
+                  <SelectItem value="CORRECTION">Correction: change the credit (+ or −)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="adjAmount">Amount{currency ? ` (${currency})` : ""}</Label>
+              <Input
+                id="adjAmount"
+                className="mt-1"
+                type="number"
+                step="0.01"
+                inputMode="decimal"
+                value={adjAmount}
+                onChange={(e) => setAdjAmount(e.target.value)}
+              />
+              {adjType === "CORRECTION" && <p className="mt-1 text-[11px] text-muted">Negative lowers the credit.</p>}
+              {adjErrors.amount && <p className="mt-1 text-xs text-danger">{adjErrors.amount}</p>}
+            </div>
+            {adjType === "REFUND" && (
+              <>
+                <div>
+                  <Label>Paid back by</Label>
+                  <Select value={adjMethod} onValueChange={(v) => setAdjMethod(v as PaymentMethod)}>
+                    <SelectTrigger className="mt-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAYMENT_METHODS.map((m) => (
+                        <SelectItem key={m.value} value={m.value}>
+                          {m.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="adjChallan">Challan number (optional)</Label>
+                  <Input
+                    id="adjChallan"
+                    className="mt-1 font-mono"
+                    value={adjChallan}
+                    onChange={(e) => setAdjChallan(e.target.value)}
+                  />
+                  <p className="mt-1 text-[11px] text-muted">Only to refund a paid challan. Empty refunds credit.</p>
+                </div>
+              </>
+            )}
+          </div>
+          <div>
+            <Label htmlFor="adjReason">Reason</Label>
+            <Textarea
+              id="adjReason"
+              className="mt-1"
+              rows={2}
+              maxLength={1000}
+              value={adjReason}
+              onChange={(e) => setAdjReason(e.target.value)}
+            />
+            {adjErrors.reason && <p className="mt-1 text-xs text-danger">{adjErrors.reason}</p>}
+          </div>
+        </div>
+        <div className="flex justify-end gap-3 border-t border-[#F1F3F5] bg-bg/40 px-6 py-4">
+          <Button variant="outline" disabled={adjBusy} onClick={() => setAdjOpen(false)}>
+            Cancel
+          </Button>
+          <Button disabled={adjBusy} onClick={() => void submitAdjustment()}>
+            {adjBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+            Send for approval
+          </Button>
         </div>
       </ModalPortal>
     </Card>

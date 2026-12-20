@@ -7,7 +7,6 @@ import {
 } from "@kinder-pilot/api-client/tenant";
 import {
   SESSION_COOKIE,
-  devFallbackTenant,
   resolveTenant,
   toPublicUser,
   unsealSession,
@@ -45,7 +44,7 @@ export default async function AdminTenantLayout({ children, params }: Props) {
     unsealSession((await cookies()).get(SESSION_COOKIE)?.value),
   ]);
 
-  const tenantInfo = resolvedTenant ?? devFallbackTenant(host);
+  const tenantInfo = resolvedTenant;
   if (!tenantInfo) notFound();
 
   // Middleware already gates this; re-check here so a session from another

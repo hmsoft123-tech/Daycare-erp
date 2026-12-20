@@ -1,4 +1,5 @@
 import type { Parent, Student, StudentStatus } from "@/types";
+import type { PaymentMethod } from "@/lib/billing-api";
 
 /**
  * KinderPilot students (`/api/v1/students`) and the per-student fee endpoints
@@ -13,7 +14,7 @@ export type ApiStudent = {
   companyId?: string | null;
   branchId?: string | null;
   inquiryId?: number | null;
-  status?: "ACTIVE" | "INACTIVE" | "SUSPENDED" | "GDPR_ANONYMIZED" | null;
+  status?: ApiStudentStatus | null;
   firstName?: string | null;
   lastName?: string | null;
   dateOfBirth?: string | null;
@@ -48,8 +49,50 @@ export type ApiStudent = {
   bformNumber?: string | null;
 };
 
+export type ApiStudentStatus =
+  | "ENROLLED"
+  | "ACTIVE"
+  | "ON_HOLD"
+  | "WITHDRAWN"
+  | "ALUMNI"
+  | "INACTIVE"
+  | "SUSPENDED"
+  | "GDPR_ANONYMIZED";
+
+export const STUDENT_STATUS_LABELS: Record<ApiStudentStatus, string> = {
+  ENROLLED: "Enrolled",
+  ACTIVE: "Active",
+  ON_HOLD: "On hold",
+  WITHDRAWN: "Withdrawn",
+  ALUMNI: "Alumni",
+  INACTIVE: "Inactive",
+  SUSPENDED: "Suspended",
+  GDPR_ANONYMIZED: "Data erased",
+};
+
+/** The only status steps the backend allows (phase 1); any other gives 409. */
+export const STUDENT_STATUS_STEPS: Partial<Record<ApiStudentStatus, ApiStudentStatus[]>> = {
+  ENROLLED: ["ACTIVE", "WITHDRAWN"],
+  ACTIVE: ["ON_HOLD", "WITHDRAWN", "ALUMNI"],
+  ON_HOLD: ["ACTIVE", "WITHDRAWN"],
+  WITHDRAWN: ["ENROLLED", "ALUMNI"],
+};
+
+/** `Students.StatusResponse` from `POST /students/{id}/status` and `GET …/status-history`. */
+export type ApiStatusChange = {
+  from?: ApiStudentStatus | null;
+  to?: ApiStudentStatus | null;
+  reason?: string | null;
+  effectiveDate?: string | null;
+  changedBy?: string | null;
+};
+
 const STATUS_FROM_API: Record<string, StudentStatus> = {
+  ENROLLED: "active",
   ACTIVE: "active",
+  ON_HOLD: "inactive",
+  WITHDRAWN: "inactive",
+  ALUMNI: "alumni",
   INACTIVE: "inactive",
   SUSPENDED: "inactive",
   GDPR_ANONYMIZED: "inactive",
@@ -156,13 +199,17 @@ export const LEDGER_TYPE_LABELS: Record<LedgerTransactionType, string> = {
   OVERPAYMENT_CREDIT: "Overpayment credit",
 };
 
-/** Types staff record by hand — challan debits are written by challan generation. */
-export const MANUAL_LEDGER_TYPES: LedgerTransactionType[] = [
-  "ADVANCE_PAYMENT",
-  "OVERPAYMENT_CREDIT",
-  "CREDIT_ADJUSTMENT",
-  "REFUND",
-];
+
+/**
+ * `POST /fees/students/{id}/balance` only takes a positive `ADVANCE_PAYMENT`
+ * (phase 3). Refunds and corrections are requests to `POST /fee-adjustments`.
+ */
+export type AdvancePaymentRequest = {
+  amount: number;
+  transactionType: "ADVANCE_PAYMENT";
+  paymentMethod?: PaymentMethod;
+  description?: string;
+};
 
 /** `LedgerEntryDto` */
 export type ApiLedgerEntry = {
@@ -178,6 +225,7 @@ export type ApiLedgerEntry = {
 /** `StudentBalanceSummaryResponse` — `currentBalance` > 0 means the student has credit. */
 export type ApiStudentBalance = {
   studentId?: number | null;
+  currency?: string | null;
   companyId?: string | null;
   branchId?: string | null;
   currentBalance?: number | null;

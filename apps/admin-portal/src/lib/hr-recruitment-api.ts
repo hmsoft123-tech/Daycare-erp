@@ -118,6 +118,8 @@ export type HrStaffDetail = {
   branchName?: string | null;
   classroomId?: string | null;
   biometricUserId?: string | null;
+  /** Linked login (phase 5, `PUT /hr/staff/{id}/login`); read defensively */
+  userId?: number | null;
   fullName: string;
   cnicOrPassport?: string | null;
   email?: string | null;
@@ -186,6 +188,8 @@ export type CreateJobInquiryBody = {
   notes?: string;
   companyId?: string;
   branchId?: string;
+  /** The vacancy this application is for (phase 5) */
+  requisitionId?: number;
 };
 
 /** Board columns, left to right, with the kanban response field each one reads. */

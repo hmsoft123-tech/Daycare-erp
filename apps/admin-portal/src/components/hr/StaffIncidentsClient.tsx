@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, MessageSquarePlus, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
+import type { StepResponse } from "@/lib/hr-people-api";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAccess } from "@/components/security/Can";
 import { OpsForm } from "@/components/hr/staff/OpsForm";
@@ -28,11 +31,73 @@ const SEVERITY_VARIANT: Record<string, "secondary" | "warning" | "danger" | "inf
 
 const OUTCOMES = [
   { id: "RESOLVED", label: "Resolved" },
-  { id: "UNDER_INVESTIGATION", label: "Under investigation" },
+  { id: "INVESTIGATING", label: "Being investigated" },
   { id: "CLOSED", label: "Closed (no further action)" },
 ];
 
-const isOpen = (status: string | null | undefined) => !status || ["OPEN", "REPORTED", "UNDER_INVESTIGATION"].includes(status.toUpperCase());
+const isOpen = (status: string | null | undefined) => !status || ["OPEN", "REPORTED", "INVESTIGATING", "UNDER_INVESTIGATION"].includes(status.toUpperCase());
+
+/** Investigation notes on an incident (phase 5: `GET/POST /hr/governance/incidents/{id}/steps`). */
+function IncidentSteps({ id, canAdd }: { id: number; canAdd: boolean }) {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  const tenantId = useTenantStore((s) => s.tenantId) ?? "";
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const queryKey = ["hr-incident-steps", tenantId, id];
+  const q = useQuery({ queryKey, queryFn: () => api.get<StepResponse[]>(`/hr/governance/incidents/${id}/steps`), enabled: open, retry: 0 });
+
+  const add = async () => {
+    if (!note.trim()) return;
+    setSaving(true);
+    try {
+      queryClient.setQueryData(queryKey, await api.post<StepResponse[]>(`/hr/governance/incidents/${id}/steps`, { note: note.trim() }));
+      setNote("");
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not add the note."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <button type="button" className="text-xs font-semibold text-brand-600" onClick={() => setOpen(!open)}>
+        {open ? "Hide investigation notes" : "Investigation notes"}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-2 rounded-xl bg-bg p-3">
+          {q.isPending ? (
+            <p className="text-xs text-muted">Loading…</p>
+          ) : q.isError ? (
+            <p className="text-xs text-danger">{apiErrorMessage(q.error, "Could not load the notes.")}</p>
+          ) : !q.data?.length ? (
+            <p className="text-xs text-muted">No notes yet.</p>
+          ) : (
+            <ol className="space-y-1.5">
+              {q.data.map((st) => (
+                <li key={st.id} className="text-xs">
+                  <p className="whitespace-pre-wrap text-heading">{st.note}</p>
+                  <p className="text-[11px] text-muted">{[st.createdBy, st.createdAt ? formatDate(st.createdAt) : null].filter(Boolean).join(" · ")}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+          {canAdd && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Textarea rows={2} maxLength={4000} className="min-w-[220px] flex-1" placeholder="What was done or found" value={note} onChange={(e) => setNote(e.target.value)} />
+              <Button size="sm" disabled={saving || !note.trim()} onClick={() => void add()}>
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageSquarePlus className="h-3.5 w-3.5" />}
+                Add note
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ResolveIncident({ id }: { id: number }) {
   const record = useHrRecord();
@@ -77,6 +142,7 @@ export function StaffIncidentsClient() {
   const access = useAccess();
   const canLog = access("hr.incidentLog");
   const canManage = access("hr.governance");
+  const canSteps = access("hr.people");
   const record = useHrRecord();
   const [safetyOnly, setSafetyOnly] = useState(false);
   const [openOnly, setOpenOnly] = useState(true);
@@ -201,6 +267,7 @@ export function StaffIncidentsClient() {
                     {i.reporterUsername ? ` · logged by ${i.reporterUsername}` : ""}
                   </p>
                   {i.resolutionNotes && <p className="mt-1 text-xs text-heading">Findings: {i.resolutionNotes}</p>}
+                  {canManage && <IncidentSteps id={i.id} canAdd={canSteps && isOpen(i.status)} />}
                   {staffId && isOpen(i.status) ? (
                     <Link href={`/hr/staff/${staffId}`} className="mt-1 inline-block text-xs font-semibold text-brand-600">
                       Issue disciplinary action →

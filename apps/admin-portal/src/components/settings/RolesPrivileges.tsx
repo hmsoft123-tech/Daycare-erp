@@ -398,13 +398,13 @@ export function RolesPrivileges() {
               </thead>
               <tbody className="divide-y divide-[#F1F3F5]">
                 {(Object.keys(CAPABILITIES) as Capability[]).map((key) => {
-                  const rule: { roles: readonly string[]; authority?: string } = CAPABILITIES[key];
+                  const rule: { roles: readonly string[]; authority?: string | readonly string[] } = CAPABILITIES[key];
                   return (
                     <tr key={key}>
                       <td className="py-1.5 pr-3">
                         <span className="font-medium text-heading">{capabilityLabel(key)}</span>
                         {rule.authority && (
-                          <span className="block text-[10px] text-muted">or {rule.authority}</span>
+                          <span className="block text-[10px] text-muted">or {[rule.authority].flat().join(" or ")}</span>
                         )}
                       </td>
                       {MATRIX_ROLES.map((r) => (
