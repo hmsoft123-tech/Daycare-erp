@@ -36,6 +36,7 @@ import {
 import { FeeRuleModal } from "./FeeRuleModal";
 import { DiscountRuleModal } from "./DiscountRuleModal";
 import { FeeCalculatorPanel } from "./FeeCalculatorPanel";
+import { ProgramsPanel } from "@/components/settings/ProgramsPanel";
 import { useCan } from "@/components/security/Can";
 import { useApiClient } from "@/lib/api";
 import { apiErrorMessage, sameProgram, type ApiProgramFeeSummary } from "@/lib/admissions-api";
@@ -60,6 +61,7 @@ import {
 import { branchLabel, useBranches } from "@/lib/hooks/use-branches";
 import { useCompanyCode } from "@/lib/hooks/use-company-code";
 import { useFeeDiscounts } from "@/lib/hooks/use-fee-discounts";
+import { usePrograms } from "@/lib/programs-api";
 import { cn, formatCurrency } from "@/lib/utils";
 
 const COMPANY_WIDE = "__company";
@@ -150,7 +152,10 @@ export function FeeSetupHub() {
   const rules = useMemo(() => rulesQuery.data ?? [], [rulesQuery.data]);
   const discounts = discountsQuery.data ?? [];
 
-  const programNames = useMemo(() => {
+  // Official list from GET /programs; the names below are the fallback when it cannot be read.
+  const programsQuery = usePrograms();
+  const programs = useMemo(() => programsQuery.data ?? [], [programsQuery.data]);
+  const ruleProgramNames = useMemo(() => {
     const names = new Set<string>();
     for (const r of rulesQuery.data ?? []) {
       if (r.gradeOrProgram && r.gradeOrProgram.toUpperCase() !== ALL_PROGRAMS) names.add(r.gradeOrProgram);
@@ -158,6 +163,7 @@ export function FeeSetupHub() {
     for (const p of summaryQuery.data?.programs ?? []) names.add(p.gradeOrProgram);
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [rulesQuery.data, summaryQuery.data]);
+  const programNames = programs.length ? programs.map((p) => p.name) : ruleProgramNames;
 
   // Core fees grouped by program ("ALL" first); add-ons listed separately.
   const programGroups = useMemo(() => {
@@ -248,17 +254,20 @@ export function FeeSetupHub() {
     }
   };
 
-  const newRule = (isAdditionalService: boolean, gradeOrProgram = "") =>
+  const newRule = (isAdditionalService: boolean, gradeOrProgram = "") => {
+    const program = gradeOrProgram ? programs.find((p) => sameProgram(p.name, gradeOrProgram)) : undefined;
     setRuleModal({
       id: null,
       initial: {
         ...EMPTY_FEE_RULE,
         branchCode,
         isAdditionalService,
-        gradeOrProgram: gradeOrProgram || (isAdditionalService ? ALL_PROGRAMS : ""),
+        programId: program ? String(program.id) : "",
+        gradeOrProgram: program?.name || gradeOrProgram || (isAdditionalService ? ALL_PROGRAMS : ""),
         serviceType: isAdditionalService ? "ACTIVITY_FEE" : "TUITION",
       },
     });
+  };
 
   const ruleActions = (r: ApiFeeRule) =>
     canManage && (
@@ -379,6 +388,7 @@ export function FeeSetupHub() {
           <TabsTrigger value="services">Optional services ({addOns.length})</TabsTrigger>
           <TabsTrigger value="discounts">Discounts ({discounts.length})</TabsTrigger>
           <TabsTrigger value="calculator">Calculator</TabsTrigger>
+          <TabsTrigger value="program-list">Programs ({programs.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="programs">
@@ -611,6 +621,10 @@ export function FeeSetupHub() {
         <TabsContent value="calculator">
           <FeeCalculatorPanel companyCode={companyCode} branchCode={branchCode} programs={programNames} discounts={discounts} />
         </TabsContent>
+
+        <TabsContent value="program-list">
+          <ProgramsPanel />
+        </TabsContent>
       </Tabs>
 
       <FeeRuleModal
@@ -618,7 +632,8 @@ export function FeeSetupHub() {
         editing={ruleModal?.id != null}
         initial={ruleModal?.initial ?? EMPTY_FEE_RULE}
         branches={branches}
-        programs={programNames}
+        programs={programs.filter((p) => p.active)}
+        fallbackNames={ruleProgramNames}
         saving={saving}
         onCancel={() => setRuleModal(null)}
         onSave={(f) => void saveRule(f)}

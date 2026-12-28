@@ -24,8 +24,11 @@ import {
   type ServiceType,
 } from "@/lib/fees-api";
 import type { BranchOption } from "@/lib/hooks/use-branches";
+import type { Program } from "@/lib/programs-api";
 
 const COMPANY_WIDE = "__company";
+/** Select value for a rule that only has a program name (saved before programs existed) */
+const NAME_PREFIX = "name:";
 
 type Props = {
   open: boolean;
@@ -33,15 +36,17 @@ type Props = {
   editing: boolean;
   initial: FeeRuleForm;
   branches: BranchOption[];
-  /** Existing program names, offered as suggestions */
-  programs: string[];
+  /** Active programs from `GET /programs` */
+  programs: Program[];
+  /** Used only when the program list could not be loaded: names from the existing fee rules */
+  fallbackNames?: string[];
   saving: boolean;
   onCancel: () => void;
   onSave: (form: FeeRuleForm) => void;
 };
 
 /** Create / edit one `FeeStructure` rule (a program's core fee or an optional add-on service). */
-export function FeeRuleModal({ open, editing, initial, branches, programs, saving, onCancel, onSave }: Props) {
+export function FeeRuleModal({ open, editing, initial, branches, programs, fallbackNames = [], saving, onCancel, onSave }: Props) {
   const [form, setForm] = useState<FeeRuleForm>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -53,6 +58,29 @@ export function FeeRuleModal({ open, editing, initial, branches, programs, savin
 
   const set = <K extends keyof FeeRuleForm>(key: K, value: FeeRuleForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  // One select for both: a program id, ALL, or (old rules / no program list) a name.
+  const programValue = form.programId
+    ? form.programId
+    : form.gradeOrProgram.trim().toUpperCase() === ALL_PROGRAMS
+      ? ALL_PROGRAMS
+      : form.gradeOrProgram.trim()
+        ? NAME_PREFIX + form.gradeOrProgram.trim()
+        : "";
+  const pickProgram = (value: string) => {
+    if (value === ALL_PROGRAMS) setForm((f) => ({ ...f, programId: "", gradeOrProgram: ALL_PROGRAMS }));
+    else if (value.startsWith(NAME_PREFIX)) setForm((f) => ({ ...f, programId: "", gradeOrProgram: value.slice(NAME_PREFIX.length) }));
+    else {
+      const p = programs.find((x) => String(x.id) === value);
+      setForm((f) => ({ ...f, programId: value, gradeOrProgram: p?.name ?? f.gradeOrProgram }));
+    }
+  };
+  const nameOptions = programs.length ? [] : fallbackNames;
+  // An edited rule's program may be switched off (not in the active list): still show it.
+  const missingCurrent =
+    !!form.programId && !programs.some((p) => String(p.id) === form.programId) ? form.gradeOrProgram || `Program #${form.programId}` : null;
+  const legacyName =
+    programValue.startsWith(NAME_PREFIX) && !nameOptions.includes(form.gradeOrProgram.trim()) ? form.gradeOrProgram.trim() : null;
 
   const submit = () => {
     const next = validateFeeRule(form);
@@ -96,21 +124,32 @@ export function FeeRuleModal({ open, editing, initial, branches, programs, savin
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <Label htmlFor="feeRuleProgram">Program / grade</Label>
-            <Input
-              id="feeRuleProgram"
-              className="mt-1"
-              list="feeRulePrograms"
-              placeholder={`Toddler, Nursery… or ${ALL_PROGRAMS}`}
-              value={form.gradeOrProgram}
-              onChange={(e) => set("gradeOrProgram", e.target.value)}
-            />
-            <datalist id="feeRulePrograms">
-              <option value={ALL_PROGRAMS}>Every program</option>
-              {programs.map((p) => (
-                <option key={p} value={p} />
-              ))}
-            </datalist>
+            <Label>Program</Label>
+            <Select value={programValue} onValueChange={pickProgram}>
+              <SelectTrigger className="mt-1">
+                <SelectValue placeholder="Choose a program" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_PROGRAMS}>All programs (extra services)</SelectItem>
+                {programs.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+                {missingCurrent && (
+                  <SelectItem value={form.programId}>{missingCurrent} (switched off)</SelectItem>
+                )}
+                {nameOptions.map((n) => (
+                  <SelectItem key={n} value={NAME_PREFIX + n}>
+                    {n}
+                  </SelectItem>
+                ))}
+                {legacyName && <SelectItem value={NAME_PREFIX + legacyName}>{legacyName}</SelectItem>}
+              </SelectContent>
+            </Select>
+            {programs.length === 0 && fallbackNames.length === 0 && (
+              <p className="mt-1 text-xs text-muted">No programs yet: add them under Programs first.</p>
+            )}
             {errors.gradeOrProgram && <p className="mt-1 text-xs text-danger">{errors.gradeOrProgram}</p>}
           </div>
           <div>

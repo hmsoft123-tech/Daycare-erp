@@ -10,6 +10,8 @@ const handler = createBffProxy({
     /^fees(\/|$)/, // structures, discounts, calculate
     /^hierarchy(\/|$)/, // company, branches, classrooms (assignment pickers)
     /^branches\/[^/]+\/staff$/, // branch staff user accounts
+    /^programs(\/\d{1,12}(\/activate)?)?$/, // company programs (grades)
+    /^classrooms\/\d{1,12}\/(teachers(\/\d{1,12})?|summary|ratio)$/, // classroom teachers, daily summary, ratio
     /^students(\/|$)/,
     /^fee-adjustments(\/\d{1,12}\/decision)?$/, // refunds, credit notes, corrections, reversals (phase 3)
     /^payments(\/\d{1,12}\/receipt)?$/, // part payments and receipt PDFs (phase 3)

@@ -1,21 +1,11 @@
 import { PageHeader } from "@/components/layout/PageHeader";
-import { ClassroomsListClient } from "@/components/classrooms/ClassroomsListClient";
-import { getClasses, getStaff, getStudents } from "@/lib/mock-service";
+import { ApiClassroomsList } from "@/components/classrooms/ApiClassroomsList";
 
-export default async function ClassroomsPage() {
-  const [classrooms, students, staff] = await Promise.all([
-    getClasses(),
-    getStudents(),
-    getStaff(),
-  ]);
-
+export default function ClassroomsPage() {
   return (
     <>
-      <PageHeader
-        title="Classrooms"
-        subtitle="Branch classrooms · student roster · teacher assignment · parent-visible activity logs"
-      />
-      <ClassroomsListClient classrooms={classrooms} students={students} staff={staff} />
+      <PageHeader title="Classrooms" subtitle="Branch classrooms · program · seats · teachers" />
+      <ApiClassroomsList />
     </>
   );
 }

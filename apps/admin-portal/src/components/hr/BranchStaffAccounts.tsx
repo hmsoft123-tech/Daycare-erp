@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, UserPlus, X } from "lucide-react";
+import { KeyRound, Link2, Loader2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,8 @@ import {
   type CreateBranchStaff,
 } from "@/lib/branch-staff-api";
 import { Roles } from "@/lib/rbac";
+import { useCan } from "@/components/security/Can";
+import type { HrStaffDetail } from "@/lib/hr-recruitment-api";
 import { useTenantStore } from "@/lib/tenant-store";
 import { branchLabel, useBranches } from "@/lib/hooks/use-branches";
 import { formatDate } from "@/lib/utils";
@@ -82,6 +85,55 @@ export function BranchStaffAccounts() {
   });
   const staff = data ?? [];
 
+  // ── Link a login to its HR staff record (`PUT /hr/staff/{staffId}/login`) ──
+  // Without the link the person cannot open My HR (leave, payslips, policies).
+  const canLink = useCan("hr.people");
+  const hrStaffQuery = useQuery({
+    queryKey: ["hr-staff-list", tenantId, null],
+    queryFn: () => api.get<HrStaffDetail[]>("/hr/staff"),
+    enabled: canLink,
+    retry: 0,
+  });
+  const hrByUser = useMemo(() => {
+    const map = new Map<number, HrStaffDetail>();
+    for (const r of hrStaffQuery.data ?? []) if (r.userId != null) map.set(r.userId, r);
+    return map;
+  }, [hrStaffQuery.data]);
+  const unlinkedHr = useMemo(
+    () =>
+      (hrStaffQuery.data ?? [])
+        .filter((r) => r.userId == null && !["RESIGNED", "TERMINATED"].includes(String(r.status ?? "")))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName)),
+    [hrStaffQuery.data]
+  );
+  const [linking, setLinking] = useState<ApiBranchStaff | null>(null);
+  const [linkPick, setLinkPick] = useState("");
+  const [linkSaving, setLinkSaving] = useState(false);
+
+  const openLink = (account: ApiBranchStaff) => {
+    // Suggest the HR record with the same email, if there is one.
+    const email = account.email?.trim().toLowerCase();
+    const match = email ? unlinkedHr.find((r) => r.email?.trim().toLowerCase() === email) : undefined;
+    setLinkPick(match ? String(match.id) : "");
+    setLinking(account);
+  };
+
+  const saveLink = async () => {
+    if (!linking || !linkPick || linkSaving) return;
+    setLinkSaving(true);
+    try {
+      await api.put(`/hr/staff/${linkPick}/login`, { userId: linking.id });
+      toast.success("Login linked to the HR record");
+      setLinking(null);
+      void queryClient.invalidateQueries({ queryKey: ["hr-staff-list", tenantId] });
+      void queryClient.invalidateQueries({ queryKey: ["hr-staff", tenantId] });
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not link the login."));
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
   const set = <K extends keyof CreateBranchStaff>(key: K, value: CreateBranchStaff[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
@@ -117,6 +169,8 @@ export function BranchStaffAccounts() {
       });
       toast.success(`Account created for ${created.fullName || created.username || form.username}`);
       setCreating(false);
+      // Next step: connect the new login to the person's HR record.
+      if (canLink && unlinkedHr.length) openLink(created);
       void queryClient.invalidateQueries({ queryKey: ["branch-staff", tenantId] });
     } catch (e) {
       toast.error(apiErrorMessage(e, "Could not create the staff account."));
@@ -200,7 +254,8 @@ export function BranchStaffAccounts() {
                   <th className="py-2 pr-4 font-semibold">Email</th>
                   <th className="py-2 pr-4 font-semibold">Role</th>
                   <th className="py-2 pr-4 font-semibold">Status</th>
-                  <th className="py-2 font-semibold">Created</th>
+                  <th className="py-2 pr-4 font-semibold">Created</th>
+                  {canLink && <th className="py-2 font-semibold">HR record</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F3F5]">
@@ -217,7 +272,23 @@ export function BranchStaffAccounts() {
                         {s.active === false ? "Inactive" : "Active"}
                       </Badge>
                     </td>
-                    <td className="py-2">{s.createdAt ? formatDate(s.createdAt, "dd MMM yyyy") : "—"}</td>
+                    <td className="py-2 pr-4">{s.createdAt ? formatDate(s.createdAt, "dd MMM yyyy") : "—"}</td>
+                    {canLink && (
+                      <td className="py-2">
+                        {hrByUser.get(s.id) ? (
+                          <Link href={`/hr/staff/${hrByUser.get(s.id)!.id}`} className="text-brand-600 hover:underline">
+                            {hrByUser.get(s.id)!.fullName}
+                          </Link>
+                        ) : hrStaffQuery.isPending ? (
+                          <span className="text-muted">…</span>
+                        ) : (
+                          <Button size="sm" variant="outline" onClick={() => openLink(s)} disabled={hrStaffQuery.isError}>
+                            <Link2 className="h-3.5 w-3.5" />
+                            Link to HR
+                          </Button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -225,6 +296,62 @@ export function BranchStaffAccounts() {
           </div>
         )}
       </CardContent>
+
+      <ModalPortal open={!!linking} onClose={linkSaving ? () => {} : () => setLinking(null)} closeOnBackdrop={!linkSaving}>
+        <div className="flex shrink-0 items-start justify-between border-b border-[#F1F3F5] px-6 py-5">
+          <div>
+            <h2 className="flex items-center gap-2 font-heading text-lg font-bold text-heading">
+              <Link2 className="h-5 w-5 text-brand-500" />
+              Link login to HR record
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {linking?.fullName || [linking?.firstName, linking?.lastName].filter(Boolean).join(" ") || linking?.username}
+              {linking?.email ? ` · ${linking.email}` : ""}
+            </p>
+          </div>
+          <button type="button" onClick={() => setLinking(null)} disabled={linkSaving} className="rounded-full p-2 text-muted hover:bg-bg" aria-label="Close">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="space-y-3 px-6 py-5">
+          <p className="text-sm text-muted">
+            Choose this person&apos;s staff record. Once linked they see their own leave, payslips and policies under My HR.
+          </p>
+          {unlinkedHr.length === 0 ? (
+            <p className="text-sm text-muted">
+              Every HR record already has a login. Add the person in the{" "}
+              <Link href="/hr/staff" className="text-brand-600 hover:underline">
+                Staff Directory
+              </Link>{" "}
+              first.
+            </p>
+          ) : (
+            <Select value={linkPick} onValueChange={setLinkPick}>
+              <SelectTrigger>
+                <SelectValue placeholder="Choose a staff record" />
+              </SelectTrigger>
+              <SelectContent>
+                {unlinkedHr.map((r) => (
+                  <SelectItem key={r.id} value={String(r.id)}>
+                    {r.fullName}
+                    {r.designation ? ` · ${r.designation}` : ""}
+                    {r.email ? ` · ${r.email}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        <div className="flex shrink-0 justify-end gap-3 border-t border-[#F1F3F5] bg-bg/40 px-6 py-4">
+          <Button type="button" variant="outline" disabled={linkSaving} onClick={() => setLinking(null)}>
+            Later
+          </Button>
+          <Button type="button" disabled={linkSaving || !linkPick} onClick={() => void saveLink()}>
+            {linkSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Link
+          </Button>
+        </div>
+      </ModalPortal>
 
       <ModalPortal open={creating} onClose={saving ? () => {} : () => setCreating(false)} closeOnBackdrop={!saving}>
         <div className="flex shrink-0 items-start justify-between border-b border-[#F1F3F5] px-6 py-5">

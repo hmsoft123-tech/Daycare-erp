@@ -15,10 +15,12 @@ import { WidgetSettings } from "@/components/settings/WidgetSettings";
 import { BillingSettingsPanel } from "@/components/settings/BillingSettingsPanel";
 import { CommunicationSettingsPanel } from "@/components/settings/CommunicationSettingsPanel";
 import { HrSettingsPanel } from "@/components/settings/HrSettingsPanel";
+import { ProgramsPanel } from "@/components/settings/ProgramsPanel";
 
 const TABS = [
   { id: "organization", label: "Organization" },
   { id: "users", label: "Users & roles" },
+  { id: "programs", label: "Programs" },
   { id: "notifications", label: "Notifications" },
   { id: "billing", label: "Billing" },
   { id: "communication", label: "Communication" },
@@ -74,6 +76,8 @@ export function SettingsClient() {
       )}
 
       {tab === "users" && <RolesPrivileges />}
+
+      {tab === "programs" && <ProgramsPanel />}
 
       {tab === "notifications" && (
         <Card>

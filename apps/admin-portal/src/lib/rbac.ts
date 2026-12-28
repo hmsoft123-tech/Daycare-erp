@@ -64,6 +64,10 @@ export const Authorities = {
   PayrollApprove: "PAYROLL_APPROVE",
   HrManage: "HR_MANAGE",
   RecruitmentManage: "RECRUITMENT_MANAGE",
+  // Programs (grades) round (2026-12-21)
+  BranchRead: "BRANCH_READ",
+  /** Seen in the test01 login (2026-12-28) — not yet in the API reference */
+  ClassroomManage: "CLASSROOM_MANAGE",
 } as const;
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -115,7 +119,9 @@ type Rule = {
 export const CAPABILITIES = {
   // ── Admissions (API §6, §8) ─────────────────────────────────────────
   "admissions.view": {
-    roles: [...TOP, R.Admin, R.Staff, R.Teacher, R.BranchAdmin, R.ReadonlyAuditor],
+    // The API also lets TEACHER read inquiries, but teachers have no work in the
+    // admissions pipeline, so the UI does not show it to them.
+    roles: [...TOP, R.Admin, R.Staff, R.BranchAdmin, R.ReadonlyAuditor],
     authority: A.InquiryRead,
     source: "api",
   },
@@ -237,6 +243,19 @@ export const CAPABILITIES = {
     authority: A.ChallanGenerate,
     source: "provisional",
   },
+  // ── Programs / grades (2026-12-21 doc) ─────────────────────────────
+  /** Program dropdowns: FEE_READ, BRANCH_READ or INQUIRY_READ */
+  "programs.read": {
+    roles: [...TOP, R.Admin, R.FinanceAdmin, R.Accountant, R.BranchAdmin, R.Staff],
+    authority: [A.FeeRead, A.BranchRead, A.InquiryRead],
+    source: "api",
+  },
+  /** Create, rename, switch off / on: FEE_MANAGE or SETTINGS_MANAGE */
+  "programs.manage": {
+    roles: [...TOP, R.Admin, R.FinanceAdmin],
+    authority: [A.FeeManage, A.SettingsManage],
+    source: "api",
+  },
   /** Website inquiry widget: enable, allowed sites, key rotation */
   "widget.manage": {
     roles: [...TOP, R.Admin],
@@ -327,7 +346,15 @@ export const CAPABILITIES = {
     roles: [...TOP, R.Admin, R.Staff, R.Teacher, R.TempSubstituteTeacher, R.BranchAdmin],
     source: "provisional",
   },
+  /** Create classrooms and assign their teachers (CLASSROOM_MANAGE in the login) — roles not documented yet */
+  "classroom.manage": {
+    roles: [...TOP, R.Admin, R.BranchAdmin],
+    authority: [A.ClassroomManage, A.BranchManage],
+    source: "provisional",
+  },
   "family.manage": { roles: [...TOP, R.Admin, R.Staff, R.BranchAdmin], source: "provisional" },
+  /** Student and staff letters & certificates */
+  "documents.manage": { roles: [...TOP, R.Admin, R.BranchAdmin, R.Hr], source: "provisional" },
   "finance.view": {
     roles: [...TOP, R.Admin, R.Accountant, R.FinanceAdmin, R.BranchAdmin, R.ReadonlyAuditor],
     authority: A.FeeRead,
@@ -350,15 +377,14 @@ export type Capability = keyof typeof CAPABILITIES;
 export type AccessSubject = { roles: readonly string[]; permissions: readonly string[] };
 
 /**
- * Master switch. `NEXT_PUBLIC_RBAC_ENFORCE=true` applies the rules above;
- * `false` lets every signed-in user see and do everything (development).
- * Unset: off in development, on in production builds.
+ * Master switch. Production builds always apply the rules above, whatever the
+ * flag says: a deployed site must never show a teacher the whole menu.
+ * In development `NEXT_PUBLIC_RBAC_ENFORCE=false` lets every signed-in user see
+ * and do everything; `true` or unset applies the rules.
  */
 export function rbacEnforced(): boolean {
-  const flag = process.env.NEXT_PUBLIC_RBAC_ENFORCE;
-  if (flag === "true") return true;
-  if (flag === "false") return false;
-  return process.env.NODE_ENV === "production";
+  if (process.env.NODE_ENV === "production") return true;
+  return process.env.NEXT_PUBLIC_RBAC_ENFORCE !== "false";
 }
 
 export function can(user: AccessSubject | null | undefined, capability: Capability): boolean {
@@ -419,6 +445,12 @@ const ROUTE_RULES: [prefix: string, capability: Capability][] = [
   ["/academics", "classroom.view"],
   ["/therapy", "therapy.manage"],
   ["/incidents", "classroom.view"],
+  ["/library", "classroom.view"],
+  ["/courses", "classroom.view"],
+  ["/health", "classroom.view"],
+  ["/special-programs", "classroom.view"],
+  ["/services", "fees.read"],
+  ["/documents", "documents.manage"],
   ["/inventory", "operations.manage"],
   ["/maintenance", "operations.manage"],
   ["/reports", "reports.view"],

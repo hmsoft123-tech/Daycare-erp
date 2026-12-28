@@ -48,6 +48,8 @@ export const ALL_PROGRAMS = "ALL";
 
 /** `FeeStructureResponse` from `GET /fees/structures`. */
 export type ApiFeeRule = ApiFeeStructure & {
+  /** Program from `GET /programs`; null for fees of every program (`ALL`) */
+  programId?: number | null;
   companyCode?: string | null;
   branchCode?: string | null;
   isTaxable?: boolean | null;
@@ -61,6 +63,9 @@ export type ApiFeeRule = ApiFeeStructure & {
 /** `FeeStructureRequest` — body of `POST /fees/structures` and `PUT /fees/structures/{id}`. */
 export type FeeRuleForm = {
   branchCode: string;
+  /** Program id from `GET /programs`, or "" for `ALL` / a rule saved before programs existed */
+  programId: string;
+  /** Program name, or `ALL` for every program; sent only when there is no programId */
   gradeOrProgram: string;
   serviceType: ServiceType;
   feeName: string;
@@ -74,6 +79,7 @@ export type FeeRuleForm = {
 
 export const EMPTY_FEE_RULE: FeeRuleForm = {
   branchCode: "",
+  programId: "",
   gradeOrProgram: "",
   serviceType: "TUITION",
   feeName: "",
@@ -88,6 +94,7 @@ export const EMPTY_FEE_RULE: FeeRuleForm = {
 export function feeRuleForm(rule: ApiFeeRule): FeeRuleForm {
   return {
     branchCode: rule.branchCode ?? "",
+    programId: rule.programId != null ? String(rule.programId) : "",
     gradeOrProgram: rule.gradeOrProgram ?? "",
     serviceType: (rule.serviceType as ServiceType) ?? "OTHER",
     feeName: rule.feeName ?? "",
@@ -103,7 +110,7 @@ export function feeRuleForm(rule: ApiFeeRule): FeeRuleForm {
 export function validateFeeRule(f: FeeRuleForm): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!f.feeName.trim()) errors.feeName = "Required";
-  if (!f.gradeOrProgram.trim()) errors.gradeOrProgram = `Required — use ${ALL_PROGRAMS} for every program`;
+  if (!f.programId && !f.gradeOrProgram.trim()) errors.gradeOrProgram = "Choose a program, or All programs";
   const amount = Number(f.baseAmount);
   if (f.baseAmount.trim() === "" || !Number.isFinite(amount) || amount < 0) errors.baseAmount = "Enter an amount of 0 or more";
   if (f.displayOrder.trim() && !Number.isInteger(Number(f.displayOrder))) errors.displayOrder = "Whole number";
@@ -114,7 +121,9 @@ export function feeRuleBody(companyCode: string, f: FeeRuleForm) {
   return {
     companyCode,
     branchCode: f.branchCode || undefined,
-    gradeOrProgram: f.gradeOrProgram.trim(),
+    // programId is the new way; the name is only sent for ALL (or an old rule without an id).
+    programId: f.programId ? Number(f.programId) : undefined,
+    gradeOrProgram: f.programId ? undefined : f.gradeOrProgram.trim(),
     serviceType: f.serviceType,
     feeName: f.feeName.trim(),
     billingCycle: f.billingCycle,

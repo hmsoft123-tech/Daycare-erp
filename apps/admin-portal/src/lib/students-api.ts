@@ -250,11 +250,17 @@ export type ApiTransfer = {
 /** `ClassroomResponse` from `GET /hierarchy/branches/{branchId}/classrooms` */
 export type ApiClassroom = {
   id: number;
+  companyId?: number | null;
   branchId?: number | null;
   name?: string | null;
   code?: string | null;
+  roomNumber?: string | null;
+  /** Program from `GET /programs`; `ageGroupOrGrade` is its official name */
+  programId?: number | null;
   ageGroupOrGrade?: string | null;
   capacity?: number | null;
+  currentEnrolledCount?: number | null;
+  createdAt?: string | null;
   availableSeats?: number | null;
   hasVacancy?: boolean | null;
   active?: boolean | null;

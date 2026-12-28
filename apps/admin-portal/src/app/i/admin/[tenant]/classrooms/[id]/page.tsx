@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ClassroomDetailClient } from "@/components/classrooms/ClassroomDetailClient";
+import { ApiClassroomDetail } from "@/components/classrooms/ApiClassroomDetail";
 import { branches } from "@/data/branches";
 import {
   getClassById,
@@ -15,6 +16,8 @@ interface Props {
 
 export default async function ClassroomDetailPage({ params }: Props) {
   const { id } = await params;
+  // Numeric ids are API classrooms; the old demo ids (e.g. "c1") keep the mock page.
+  if (/^\d{1,18}$/.test(id)) return <ApiClassroomDetail id={id} />;
   const room = await getClassById(id);
   if (!room) notFound();
 
