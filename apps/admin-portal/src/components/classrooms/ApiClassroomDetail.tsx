@@ -184,18 +184,27 @@ export function ApiClassroomDetail({ id }: { id: string }) {
           {ratio && (
             <p className={ratio.exceeded ? "flex items-center gap-2 text-sm font-medium text-danger" : "text-sm text-muted"}>
               {ratio.exceeded && <AlertTriangle className="h-4 w-4" />}
-              Ratio: {ratio.children ?? 0} children to {ratio.teachers ?? 0} teacher(s)
-              {ratio.childrenPerTeacher != null ? ` · limit ${ratio.childrenPerTeacher} per teacher` : ""}
+              {/* The API counts who is checked in right now, not who is assigned. */}
+              Ratio now: {ratio.children ?? 0} children present · {ratio.teachers ?? 0} teacher(s) present
+              {ratio.childrenPerTeacher != null
+                ? ` · limit ${ratio.childrenPerTeacher} children per teacher`
+                : (ratio.children ?? 0) > 0
+                  ? " · no ratio rule fits these ages"
+                  : ""}
               {ratio.exceeded ? " · over the limit" : ""}
             </p>
           )}
+          <p className="text-[11px] text-muted">
+            Counts children and teachers checked in to this room today and not yet checked out. Assigned teachers are not
+            counted until they check in.
+          </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-semibold text-heading">Teachers</h2>
+            <h2 className="font-semibold text-heading">Assigned teachers</h2>
             {canManage && (
               <div className="flex flex-wrap items-center gap-2">
                 <Select value={pick} onValueChange={setPick} disabled={staffQuery.isPending || teacherOptions.length === 0}>
